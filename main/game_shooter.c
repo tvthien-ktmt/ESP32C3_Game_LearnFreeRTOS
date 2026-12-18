@@ -1,0 +1,340 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_random.h"
+#include "game_manager.h"
+
+static const char *TAG = "GAME_SHOOTER";
+
+static uint32_t shooter_period_for_level(uint32_t level)
+{
+    if (level >= 14U) return 200U;
+    if (level >= 12U) return 250U;
+    if (level >= 10U) return 300U;
+    if (level >= 8U)  return 400U;
+    if (level >= 6U)  return 600U;
+    if (level >= 4U)  return 800U;
+    return 1000U;
+}
+
+static uint32_t shooter_level_for_score(uint32_t score)
+{
+    return score / 5U;
+}
+
+/* Must be called with g_game_mutex held */
+static void shooter_translate_lanes_locked(shooter_game_t *g)
+{
+    for (int i = 1; i < 13; i++) {
+        uint8_t t = g->all_lane[0][i];
+        uint8_t b = g->all_lane[1][i];
+        if (t == 0 && b == 0)      g->top_lane[i] = SHOOTER_SPACE;
+        else if (t == 0 && b == 1) g->top_lane[i] = SHOOTER_EMPTY_BULLET;
+        else if (t == 0 && b == 2) g->top_lane[i] = SHOOTER_BRICK_BOT;
+        else if (t == 1 && b == 0) g->top_lane[i] = SHOOTER_BULLET_EMPTY;
+        else if (t == 1 && b == 2) g->top_lane[i] = SHOOTER_BULLET_BRICK;
+        else if (t == 2 && b == 0) g->top_lane[i] = SHOOTER_BRICK_TOP;
+        else if (t == 2 && b == 1) g->top_lane[i] = SHOOTER_BRICK_BULLET;
+        else if (t == 2 && b == 2) g->top_lane[i] = SHOOTER_BRICK_BRICK;
+        else                       g->top_lane[i] = SHOOTER_SPACE;
+    }
+
+    for (int i = 1; i < 13; i++) {
+        uint8_t t = g->all_lane[2][i];
+        uint8_t b = g->all_lane[3][i];
+        if (t == 0 && b == 0)      g->bot_lane[i] = SHOOTER_SPACE;
+        else if (t == 0 && b == 1) g->bot_lane[i] = SHOOTER_EMPTY_BULLET;
+        else if (t == 0 && b == 2) g->bot_lane[i] = SHOOTER_BRICK_BOT;
+        else if (t == 1 && b == 0) g->bot_lane[i] = SHOOTER_BULLET_EMPTY;
+        else if (t == 1 && b == 2) g->bot_lane[i] = SHOOTER_BULLET_BRICK;
+        else if (t == 2 && b == 0) g->bot_lane[i] = SHOOTER_BRICK_TOP;
+        else if (t == 2 && b == 1) g->bot_lane[i] = SHOOTER_BRICK_BULLET;
+        else if (t == 2 && b == 2) g->bot_lane[i] = SHOOTER_BRICK_BRICK;
+        else                       g->bot_lane[i] = SHOOTER_SPACE;
+    }
+}
+
+static void shooter_start_game(void)
+{
+    while (xSemaphoreTake(g_shooter_bullet_sem, 0) == pdTRUE) {
+    }
+    while (xSemaphoreTake(g_shooter_wave_sem, 0) == pdTRUE) {
+    }
+
+    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+    shooter_game_t *g = &g_app.shooter;
+    memset(g->all_lane, 0, sizeof(g->all_lane));
+    g->all_lane[1][0] = 3; // Player starts at lane 1
+    memset(g->top_lane, SHOOTER_SPACE, sizeof(g->top_lane));
+    memset(g->bot_lane, SHOOTER_SPACE, sizeof(g->bot_lane));
+    g->top_lane[0] = SHOOTER_CAR_BOT;
+    g->level = 0;
+    g->score = 0;
+    g->state = SHOOTER_STATE_PLAYING;
+    shooter_translate_lanes_locked(g);
+    xSemaphoreGive(g_game_mutex);
+
+    xTimerChangePeriod(g_shooter_wave_timer, pdMS_TO_TICKS(shooter_period_for_level(0)), 0);
+    xTimerStart(g_shooter_bullet_timer, 0);
+    app_request_lcd_update();
+    ESP_LOGI(TAG, "Game started!");
+}
+
+void game_shooter_enter(void)
+{
+    game_shooter_stop();
+    (void)app_drain_event_queues();
+
+    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+    memset(&g_app.shooter, 0, sizeof(g_app.shooter));
+    g_app.shooter.state = SHOOTER_STATE_START;
+    xSemaphoreGive(g_game_mutex);
+
+    app_request_lcd_update();
+}
+
+void game_shooter_stop(void)
+{
+    xTimerStop(g_shooter_bullet_timer, 0);
+    xTimerStop(g_shooter_wave_timer, 0);
+    while (xSemaphoreTake(g_shooter_bullet_sem, 0) == pdTRUE) {
+    }
+    while (xSemaphoreTake(g_shooter_wave_sem, 0) == pdTRUE) {
+    }
+}
+
+void game_shooter_handle_input(const user_input_msg_t *msg)
+{
+    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+    shooter_state_t cur_state = g_app.shooter.state;
+    xSemaphoreGive(g_game_mutex);
+
+    if (cur_state == SHOOTER_STATE_START || cur_state == SHOOTER_STATE_END) {
+        shooter_start_game();
+        return;
+    }
+
+    bool updated = false;
+    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+    shooter_game_t *g = &g_app.shooter;
+    if (g->state == SHOOTER_STATE_PLAYING) {
+        if (msg->action == BTN_ACT_0) {
+            if (g->top_lane[0] == SHOOTER_CAR_BOT) {
+                g->top_lane[0] = SHOOTER_CAR_TOP;
+                g->all_lane[0][0] = 3;
+                g->all_lane[1][0] = 0;
+            } else if (g->bot_lane[0] == SHOOTER_CAR_TOP && g->top_lane[0] == SHOOTER_SPACE) {
+                g->top_lane[0] = SHOOTER_CAR_BOT;
+                g->bot_lane[0] = SHOOTER_SPACE;
+                g->all_lane[1][0] = 3;
+                g->all_lane[2][0] = 0;
+            } else if (g->bot_lane[0] == SHOOTER_CAR_BOT) {
+                g->bot_lane[0] = SHOOTER_CAR_TOP;
+                g->all_lane[2][0] = 3;
+                g->all_lane[3][0] = 0;
+            }
+            updated = true;
+        } else if (msg->action == BTN_ACT_1) {
+            if (g->top_lane[0] == SHOOTER_CAR_TOP) {
+                g->top_lane[0] = SHOOTER_CAR_BOT;
+                g->all_lane[0][0] = 0;
+                g->all_lane[1][0] = 3;
+            } else if (g->top_lane[0] == SHOOTER_CAR_BOT && g->bot_lane[0] == SHOOTER_SPACE) {
+                g->top_lane[0] = SHOOTER_SPACE;
+                g->bot_lane[0] = SHOOTER_CAR_TOP;
+                g->all_lane[1][0] = 0;
+                g->all_lane[2][0] = 3;
+            } else if (g->bot_lane[0] == SHOOTER_CAR_TOP) {
+                g->bot_lane[0] = SHOOTER_CAR_BOT;
+                g->all_lane[2][0] = 0;
+                g->all_lane[3][0] = 3;
+            }
+            updated = true;
+        } else if (msg->action == BTN_ACT_2) {
+            int lane = -1;
+            if (g->top_lane[0] == SHOOTER_CAR_TOP)      lane = 0;
+            else if (g->top_lane[0] == SHOOTER_CAR_BOT) lane = 1;
+            else if (g->bot_lane[0] == SHOOTER_CAR_TOP) lane = 2;
+            else if (g->bot_lane[0] == SHOOTER_CAR_BOT) lane = 3;
+
+            if (lane >= 0 && g->all_lane[lane][1] == 0) {
+                g->all_lane[lane][1] = 1;
+                shooter_translate_lanes_locked(g);
+                updated = true;
+            }
+        }
+    }
+    xSemaphoreGive(g_game_mutex);
+
+    if (updated) {
+        app_request_lcd_update();
+    }
+}
+
+void task_bullet(void *pvParameters)
+{
+    (void)pvParameters;
+
+    for (;;) {
+        if (xSemaphoreTake(g_shooter_bullet_sem, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        bool need_lcd = false;
+
+        xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+        if (g_app.active_game == GAME_MODE_SHOOTER && g_app.shooter.state == SHOOTER_STATE_PLAYING) {
+            shooter_game_t *g = &g_app.shooter;
+            bool level_changed = false;
+            uint32_t new_period_ms = 1000U;
+
+            for (int j = 12; j >= 1; j--) {
+                if (g->all_lane[0][j] == 2 && g->all_lane[1][j] == 2 &&
+                    g->all_lane[2][j] == 2 && g->all_lane[3][j] == 2) {
+                    for (int i = 0; i < 4; i++) {
+                        for (int k = j; k > 1; k--) {
+                            g->all_lane[i][k] = g->all_lane[i][k - 1];
+                        }
+                        g->all_lane[i][1] = 0;
+                    }
+                    g->score++;
+                    uint32_t nl = shooter_level_for_score(g->score);
+                    if (nl != g->level) {
+                        g->level = nl;
+                        new_period_ms = shooter_period_for_level(nl);
+                        level_changed = true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < 4; i++) {
+                if (g->all_lane[i][12] == 1) {
+                    g->all_lane[i][12] = 0;
+                }
+                for (int j = 12; j > 1; j--) {
+                    if (g->all_lane[i][j - 1] == 1) {
+                        if (g->all_lane[i][j] == 0) {
+                            g->all_lane[i][j - 1] = 0;
+                            g->all_lane[i][j] = 1;
+                        } else if (g->all_lane[i][j] == 2) {
+                            g->all_lane[i][j - 1] = 2;
+                        }
+                    }
+                }
+            }
+
+            shooter_translate_lanes_locked(g);
+            if (level_changed) {
+                (void)xTimerChangePeriod(g_shooter_wave_timer, pdMS_TO_TICKS(new_period_ms), 0);
+            }
+            need_lcd = true;
+        }
+        xSemaphoreGive(g_game_mutex);
+
+        if (need_lcd) {
+            app_request_lcd_update();
+        }
+    }
+}
+
+void task_quiz(void *pvParameters)
+{
+    (void)pvParameters;
+
+    for (;;) {
+        if (xSemaphoreTake(g_shooter_wave_sem, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        bool need_lcd = false;
+        bool game_over = false;
+
+        xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+        if (g_app.active_game == GAME_MODE_SHOOTER && g_app.shooter.state == SHOOTER_STATE_PLAYING) {
+            shooter_game_t *g = &g_app.shooter;
+
+            if (g->all_lane[0][1] == 2 || g->all_lane[1][1] == 2 ||
+                g->all_lane[2][1] == 2 || g->all_lane[3][1] == 2) {
+                g->state = SHOOTER_STATE_END;
+                game_over = true;
+                need_lcd = true;
+            } else {
+                uint32_t item = esp_random() % 10U;
+                uint8_t new_col[4] = {0, 0, 0, 0};
+                switch (item) {
+                case 0: new_col[1] = 2; new_col[2] = 2; new_col[3] = 2; break;
+                case 1: new_col[0] = 2; new_col[2] = 2; new_col[3] = 2; break;
+                case 2: new_col[0] = 2; new_col[1] = 2; new_col[3] = 2; break;
+                case 3: new_col[0] = 2; new_col[1] = 2; new_col[2] = 2; break;
+                case 4: new_col[0] = 2; new_col[1] = 2; break;
+                case 5: new_col[0] = 2; new_col[2] = 2; break;
+                case 6: new_col[0] = 2; new_col[3] = 2; break;
+                case 7: new_col[1] = 2; new_col[2] = 2; break;
+                case 8: new_col[1] = 2; new_col[3] = 2; break;
+                case 9: new_col[2] = 2; new_col[3] = 2; break;
+                }
+
+                for (int i = 0; i < 4; i++) {
+                    for (int j = 12; j > 0; j--) {
+                        uint8_t temp = g->all_lane[i][j];
+                        g->all_lane[i][j] = new_col[i];
+                        if (temp == 1 && new_col[i] == 2) {
+                            new_col[i] = 2;
+                        } else {
+                            new_col[i] = temp;
+                        }
+                    }
+                }
+                shooter_translate_lanes_locked(g);
+                need_lcd = true;
+            }
+        }
+        xSemaphoreGive(g_game_mutex);
+
+        if (game_over) {
+            game_shooter_stop();
+            ESP_LOGI(TAG, "Game Over! Press any button to restart.");
+        }
+        if (need_lcd) {
+            app_request_lcd_update();
+        }
+    }
+}
+
+void game_shooter_render(const shooter_game_t *snap, uint8_t row0[LCD_COLS], uint8_t row1[LCD_COLS])
+{
+    char tmp[32];
+    memset(row0, SYM_EMPTY, LCD_COLS);
+    memset(row1, SYM_EMPTY, LCD_COLS);
+
+    switch (snap->state) {
+    case SHOOTER_STATE_START:
+        memcpy(row0, " BRICK SHOOTER  ", LCD_COLS);
+        memcpy(row1, "PRESS ANY BUTTON", LCD_COLS);
+        break;
+
+    case SHOOTER_STATE_PLAYING:
+        for (int i = 0; i < 13; i++) {
+            row0[i] = snap->top_lane[i];
+            row1[i] = snap->bot_lane[i];
+        }
+        row0[13] = SYM_HIDDEN;
+        row1[13] = SYM_HIDDEN;
+
+        snprintf(tmp, sizeof(tmp), "%2u", (unsigned)(snap->level % 100U));
+        row0[14] = (uint8_t)tmp[0];
+        row0[15] = (uint8_t)tmp[1];
+
+        snprintf(tmp, sizeof(tmp), "%2u", (unsigned)(snap->score % 100U));
+        row1[14] = (uint8_t)tmp[0];
+        row1[15] = (uint8_t)tmp[1];
+        break;
+
+    case SHOOTER_STATE_END:
+        memcpy(row0, "   GAME OVER    ", LCD_COLS);
+        snprintf(tmp, sizeof(tmp), " SCORE:%2u RETRY?", (unsigned)(snap->score % 100U));
+        memcpy(row1, tmp, LCD_COLS);
+        break;
+    }
+}

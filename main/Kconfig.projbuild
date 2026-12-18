@@ -1,0 +1,52 @@
+menu "ESP32-C3 Game Console Configuration"
+
+    config GAME_I2C_SDA_GPIO
+        int "I2C SDA GPIO number"
+        range 0 21
+        default 4
+        help
+            GPIO pin connected to I2C LCD SDA.
+
+    config GAME_I2C_SCL_GPIO
+        int "I2C SCL GPIO number"
+        range 0 21
+        default 5
+        help
+            GPIO pin connected to I2C LCD SCL.
+
+    config GAME_LCD_I2C_ADDR
+        hex "LCD 7-bit I2C Address (0x27 or 0x3F)"
+        range 0x20 0x7F
+        default 0x27
+        help
+            7-bit PCF8574 I2C address of the 16x2 LCD.
+
+    config GAME_BTN_0_GPIO
+        int "Button 0 GPIO (RPS:Scissors / Mem:Square / Shooter:Up / Menu:Up)"
+        range 0 21
+        default 0
+        help
+            Active-low push button 0 GPIO.
+
+    config GAME_BTN_1_GPIO
+        int "Button 1 GPIO (RPS:Rock / Mem:Triangle / Shooter:Down / Menu:Down)"
+        range 0 21
+        default 1
+        help
+            Active-low push button 1 GPIO.
+
+    config GAME_BTN_2_GPIO
+        int "Button 2 GPIO (RPS:Paper / Mem:Cross / Shooter:Shoot / Menu:Select)"
+        range 0 21
+        default 3
+        help
+            Active-low push button 2 GPIO.
+
+    config GAME_RPS_TIMEOUT_SEC
+        int "Rock-Paper-Scissors base turn timeout (seconds)"
+        range 5 60
+        default 15
+        help
+            Maximum seconds allowed per turn at Level 1 (min 5s on higher levels).
+
+endmenu

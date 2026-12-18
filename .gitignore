@@ -1,0 +1,39 @@
+# ESP-IDF build & generated artifacts
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+
+# IDE & caches
+.cache/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Design documents, spreadsheets & media
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.gif
+
+# Compiled binaries & logs
+*.bin
+*.elf
+*.map
+*.o
+*.d
+*.a
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
