@@ -49,4 +49,11 @@ menu "ESP32-C3 Game Console Configuration"
         help
             Maximum seconds allowed per turn at Level 1 (min 5s on higher levels).
 
+    config GAME_BUZZER_GPIO
+        int "Passive Buzzer PWM GPIO (-1 to disable)"
+        range -1 21
+        default 6
+        help
+            GPIO connected to passive piezo buzzer for 8-bit sound effects (-1 disables).
+
 endmenu

@@ -70,6 +70,7 @@ typedef struct {
     uint8_t FUNCTIONSET;
     uint8_t BACKLIGHT;
     bool initialized;
+    bool tx_failed;
 } CLCD_I2C_Name;
 
 /**

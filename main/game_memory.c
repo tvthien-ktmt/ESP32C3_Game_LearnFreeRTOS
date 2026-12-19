@@ -8,6 +8,12 @@
 static const char *TAG = "GAME_MEMORY";
 
 #define MEM_MAX_LEVEL 10U
+#define MEM_ALL_CLEAR_BONUS 25U
+
+static uint32_t mem_reward_for_level(uint32_t level)
+{
+    return level * 5U;
+}
 
 /* Level 1-4 => 4s, Level 5-7 => 7s, Level 8-10 => 10s */
 static uint32_t mem_timeout_for_level(uint32_t level)
@@ -49,7 +55,7 @@ static mem_symbol_t action_to_mem_sym(btn_action_t act)
     }
 }
 
-static void mem_start_round(uint32_t level, uint32_t score)
+static void mem_start_round(uint32_t level, uint32_t score, uint32_t money)
 {
     xQueueReset(g_mem_seq_queue);
     if (app_drain_event_queues()) {
@@ -57,15 +63,10 @@ static void mem_start_round(uint32_t level, uint32_t score)
             .notify_id = BTN_NOTIFY_MENU_EXIT,
             .action = BTN_ACT_EXIT_MENU,
         };
-        (void)xQueueSend(g_user_choice_queue, &exit_msg, 0);
+        if (!app_post_user_input(&exit_msg, 0)) {
+            ESP_LOGW(TAG, "Failed to requeue menu exit event");
+        }
         return;
-    }
-
-    /* Counting semaphore enforces generating exact 10 symbols per round */
-    while (xSemaphoreTake(g_symbol_gen_sem, 0) == pdTRUE) {
-    }
-    for (int i = 0; i < GAME_SEQ_LEN; i++) {
-        xSemaphoreGive(g_symbol_gen_sem);
     }
 
     uint8_t seq_len = mem_seq_len_for_level(level);
@@ -73,22 +74,29 @@ static void mem_start_round(uint32_t level, uint32_t score)
     uint32_t show_ms = mem_show_ms_for_level(seq_len);
     int generated = 0;
 
-    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
+    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) != pdPASS) {
+        ESP_LOGE(TAG, "mem_start_round mutex timeout");
+        return;
+    }
     mem_game_t *g = &g_app.mem;
     g->state = MEM_STATE_SHOW;
     g->lose_reason = MEM_LOSE_NONE;
     g->level = level;
     g->score = score;
+    g->money = money;
+    g->last_reward = 0U;
     g->seq_len = seq_len;
     g->input_idx = 0;
     g->last_user_sym = MEM_SYM_NONE;
 
-    while (xSemaphoreTake(g_symbol_gen_sem, 0) == pdTRUE && generated < GAME_SEQ_LEN) {
+    for (int i = 0; i < GAME_SEQ_LEN; i++) {
         mem_symbol_t sym = (mem_symbol_t)(esp_random() % 3U);
-        g->seq[generated] = sym;
-        g->revealed[generated] = false;
-        if (generated < seq_len) {
-            xQueueSend(g_mem_seq_queue, &sym, 0);
+        g->seq[i] = sym;
+        g->revealed[i] = false;
+        if (i < seq_len) {
+            if (xQueueSend(g_mem_seq_queue, &sym, 0) != pdPASS) {
+                ESP_LOGW(TAG, "g_mem_seq_queue full at idx %d", i);
+            }
         }
         generated++;
     }
@@ -98,24 +106,27 @@ static void mem_start_round(uint32_t level, uint32_t score)
              (unsigned long)level, generated, seq_len,
              (unsigned long)show_ms, (unsigned long)timeout_sec);
 
-    xTimerStop(g_input_timeout_timer, 0);
-    xTimerChangePeriod(g_phase_timer, pdMS_TO_TICKS(show_ms), 0);
+    app_timer_stop_checked(g_input_timeout_timer);
+    app_timer_start_oneshot(g_phase_timer, show_ms, GAME_MODE_MEMORY);
     app_request_lcd_update();
 }
 
 void game_memory_enter(void)
 {
-    xTimerStop(g_input_timeout_timer, 0);
-    xTimerStop(g_phase_timer, 0);
+    app_timer_stop_checked(g_input_timeout_timer);
+    app_timer_stop_checked(g_phase_timer);
     xQueueReset(g_mem_seq_queue);
     (void)app_drain_event_queues();
 
-    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
-    memset(&g_app.mem, 0, sizeof(g_app.mem));
-    g_app.mem.state = MEM_STATE_START;
-    g_app.mem.level = 1;
-    g_app.mem.last_user_sym = MEM_SYM_NONE;
-    xSemaphoreGive(g_game_mutex);
+    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
+        memset(&g_app.mem, 0, sizeof(g_app.mem));
+        g_app.mem.state = MEM_STATE_START;
+        g_app.mem.level = 1;
+        g_app.mem.last_user_sym = MEM_SYM_NONE;
+        xSemaphoreGive(g_game_mutex);
+    } else {
+        ESP_LOGE(TAG, "game_memory_enter mutex timeout");
+    }
 
     app_request_lcd_update();
 }
@@ -127,18 +138,27 @@ void game_memory_handle_input(const user_input_msg_t *msg)
         return;
     }
 
-    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
-    mem_state_t cur_state = g_app.mem.state;
-    uint32_t cur_level = g_app.mem.level;
-    uint32_t cur_score = g_app.mem.score;
-    xSemaphoreGive(g_game_mutex);
+    mem_state_t cur_state = MEM_STATE_START;
+    uint32_t cur_level = 1U;
+    uint32_t cur_score = 0U;
+    uint32_t cur_money = 0U;
+    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
+        cur_state = g_app.mem.state;
+        cur_level = g_app.mem.level;
+        cur_score = g_app.mem.score;
+        cur_money = g_app.mem.money;
+        xSemaphoreGive(g_game_mutex);
+    } else {
+        ESP_LOGE(TAG, "game_memory_handle_input state mutex timeout");
+        return;
+    }
 
     if (cur_state == MEM_STATE_START || cur_state == MEM_STATE_ALL_CLEAR) {
-        mem_start_round(1U, 0U);
+        mem_start_round(1U, 0U, 0U);
         return;
     }
     if (cur_state == MEM_STATE_LOSE) {
-        mem_start_round(cur_level, cur_score);
+        mem_start_round(cur_level, cur_score, cur_money);
         return;
     }
     if (cur_state != MEM_STATE_INPUT) {
@@ -155,25 +175,38 @@ void game_memory_handle_input(const user_input_msg_t *msg)
     bool round_won = false;
     uint8_t idx = 0;
 
-    xSemaphoreTake(g_game_mutex, portMAX_DELAY);
-    mem_game_t *g = &g_app.mem;
-    if (g->state == MEM_STATE_INPUT && g->input_idx < g->seq_len) {
-        idx = g->input_idx;
-        g->last_user_sym = user_sym;
-        if (matched) {
-            g->revealed[idx] = true;
-            g->input_idx++;
-            g->score++;
-            if (g->input_idx >= g->seq_len) {
-                round_won = true;
-                g->state = (g->level >= MEM_MAX_LEVEL) ? MEM_STATE_ALL_CLEAR : MEM_STATE_ROUND_WIN;
+    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
+        mem_game_t *g = &g_app.mem;
+        if (g->state == MEM_STATE_INPUT && g->input_idx < g->seq_len) {
+            idx = g->input_idx;
+            g->last_user_sym = user_sym;
+            if (matched) {
+                g->revealed[idx] = true;
+                g->input_idx++;
+                g->score++;
+                if (g->input_idx >= g->seq_len) {
+                    round_won = true;
+                    uint32_t reward = mem_reward_for_level(g->level);
+                    if (g->level >= MEM_MAX_LEVEL) {
+                        reward += MEM_ALL_CLEAR_BONUS;
+                        g->state = MEM_STATE_ALL_CLEAR;
+                    } else {
+                        g->state = MEM_STATE_ROUND_WIN;
+                    }
+                    g->last_reward = reward;
+                    g->money += reward;
+                    app_wallet_add_locked(reward);
+                }
+            } else {
+                g->state = MEM_STATE_LOSE;
+                g->lose_reason = MEM_LOSE_WRONG;
             }
-        } else {
-            g->state = MEM_STATE_LOSE;
-            g->lose_reason = MEM_LOSE_WRONG;
         }
+        xSemaphoreGive(g_game_mutex);
+    } else {
+        ESP_LOGE(TAG, "game_memory_handle_input update mutex timeout");
+        return;
     }
-    xSemaphoreGive(g_game_mutex);
 
     ESP_LOGI(TAG, "Input[%u]: User=%s(0x%04lX) Expected=%s -> %s",
              idx,
@@ -182,12 +215,16 @@ void game_memory_handle_input(const user_input_msg_t *msg)
              matched ? "OK" : "WRONG");
 
     if (!matched) {
-        xTimerStop(g_input_timeout_timer, 0);
+        app_play_sfx(SFX_GAME_OVER);
+        app_timer_stop_checked(g_input_timeout_timer);
     } else if (round_won) {
-        xTimerStop(g_input_timeout_timer, 0);
+        app_play_sfx((cur_level >= MEM_MAX_LEVEL) ? SFX_WIN : SFX_LEVEL_UP);
+        app_timer_stop_checked(g_input_timeout_timer);
         if (cur_level < MEM_MAX_LEVEL) {
-            xTimerChangePeriod(g_phase_timer, pdMS_TO_TICKS(1500), 0);
+            app_timer_start_oneshot(g_phase_timer, 1500U, GAME_MODE_MEMORY);
         }
+    } else {
+        app_play_sfx(SFX_HIT);
     }
 
     app_request_lcd_update();
@@ -200,20 +237,26 @@ void game_memory_handle_timer(timer_evt_type_t evt)
         bool next_level = false;
         uint32_t lv = 1;
         uint32_t sc = 0;
+        uint32_t mn = 0;
         uint32_t limit_sec = 4U;
 
-        xSemaphoreTake(g_game_mutex, portMAX_DELAY);
-        mem_game_t *g = &g_app.mem;
-        if (g->state == MEM_STATE_SHOW) {
-            g->state = MEM_STATE_INPUT;
-            limit_sec = mem_timeout_for_level(g->level);
-            start_input = true;
-        } else if (g->state == MEM_STATE_ROUND_WIN) {
-            lv = g->level + 1U;
-            sc = g->score;
-            next_level = true;
+        if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
+            mem_game_t *g = &g_app.mem;
+            if (g->state == MEM_STATE_SHOW) {
+                g->state = MEM_STATE_INPUT;
+                limit_sec = mem_timeout_for_level(g->level);
+                start_input = true;
+            } else if (g->state == MEM_STATE_ROUND_WIN) {
+                lv = g->level + 1U;
+                sc = g->score;
+                mn = g->money;
+                next_level = true;
+            }
+            xSemaphoreGive(g_game_mutex);
+        } else {
+            ESP_LOGE(TAG, "game_memory_handle_timer phase mutex timeout");
+            return;
         }
-        xSemaphoreGive(g_game_mutex);
 
         if (start_input) {
             if (app_drain_event_queues()) {
@@ -221,29 +264,36 @@ void game_memory_handle_timer(timer_evt_type_t evt)
                     .notify_id = BTN_NOTIFY_MENU_EXIT,
                     .action = BTN_ACT_EXIT_MENU,
                 };
-                (void)xQueueSend(g_user_choice_queue, &exit_msg, 0);
+                if (!app_post_user_input(&exit_msg, 0)) {
+                    ESP_LOGW(TAG, "Failed to requeue menu exit event");
+                }
                 return;
             }
-            xTimerChangePeriod(g_input_timeout_timer, pdMS_TO_TICKS(limit_sec * 1000U), 0);
+            app_timer_start_oneshot(g_input_timeout_timer, limit_sec * 1000U, GAME_MODE_MEMORY);
             app_request_lcd_update();
         } else if (next_level) {
-            mem_start_round(lv, sc);
+            mem_start_round(lv, sc, mn);
         }
     } else if (evt == TIMER_EVT_INPUT_TIMEOUT) {
         bool timed_out = false;
         uint32_t lost_lv = 0;
 
-        xSemaphoreTake(g_game_mutex, portMAX_DELAY);
-        mem_game_t *g = &g_app.mem;
-        if (g->state == MEM_STATE_INPUT) {
-            g->state = MEM_STATE_LOSE;
-            g->lose_reason = MEM_LOSE_TIMEOUT;
-            lost_lv = g->level;
-            timed_out = true;
+        if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
+            mem_game_t *g = &g_app.mem;
+            if (g->state == MEM_STATE_INPUT) {
+                g->state = MEM_STATE_LOSE;
+                g->lose_reason = MEM_LOSE_TIMEOUT;
+                lost_lv = g->level;
+                timed_out = true;
+            }
+            xSemaphoreGive(g_game_mutex);
+        } else {
+            ESP_LOGE(TAG, "game_memory_handle_timer timeout mutex timeout");
+            return;
         }
-        xSemaphoreGive(g_game_mutex);
 
         if (timed_out) {
+            app_play_sfx(SFX_GAME_OVER);
             ESP_LOGW(TAG, "Timeout on Level %lu!", (unsigned long)lost_lv);
             app_request_lcd_update();
         }
@@ -270,9 +320,7 @@ void game_memory_render(const mem_game_t *snap, uint8_t row0[LCD_COLS], uint8_t 
         memcpy(&row0[12], tmp, 4);
 
         memcpy(row1, "MEMORIZE!       ", LCD_COLS);
-        snprintf(tmp, sizeof(tmp), "%2u", (unsigned)(snap->score % 100U));
-        row1[14] = (uint8_t)tmp[0];
-        row1[15] = (uint8_t)tmp[1];
+        app_format_money_4cols(snap->money, &row1[12]);
         break;
 
     case MEM_STATE_INPUT:
@@ -286,22 +334,21 @@ void game_memory_render(const mem_game_t *snap, uint8_t row0[LCD_COLS], uint8_t 
         row1[1] = MEM_CGRAM_SQUARE;
         row1[4] = MEM_CGRAM_TRIANGLE;
         row1[7] = MEM_CGRAM_CROSS;
-        snprintf(tmp, sizeof(tmp), "%2u", (unsigned)(snap->score % 100U));
-        row1[14] = (uint8_t)tmp[0];
-        row1[15] = (uint8_t)tmp[1];
+        app_format_money_4cols(snap->money, &row1[12]);
         break;
 
     case MEM_STATE_ROUND_WIN:
-        snprintf(tmp, sizeof(tmp), "LEVEL %02u CLEAR! ", (unsigned)(snap->level % 100U));
+        snprintf(tmp, sizeof(tmp), "LV%02u CLEAR! +$%2lu",
+                 (unsigned)(snap->level % 100U),
+                 (unsigned long)(snap->last_reward % 100U));
         memcpy(row0, tmp, LCD_COLS);
-        snprintf(tmp, sizeof(tmp), "SCORE: %02u       ", (unsigned)(snap->score % 100U));
+        snprintf(tmp, sizeof(tmp), "TOTAL: $%-8lu", (unsigned long)snap->money);
         memcpy(row1, tmp, LCD_COLS);
         break;
 
     case MEM_STATE_ALL_CLEAR:
         memcpy(row0, "ALL 10 LV CLEAR!", LCD_COLS);
-        snprintf(tmp, sizeof(tmp), "SCORE:%02u ANY KEY", (unsigned)(snap->score % 100U));
-        memcpy(row1, tmp, LCD_COLS);
+        app_format_earned_retry(snap->money, row1);
         break;
 
     case MEM_STATE_LOSE:
@@ -311,7 +358,7 @@ void game_memory_render(const mem_game_t *snap, uint8_t row0[LCD_COLS], uint8_t 
             snprintf(tmp, sizeof(tmp), "WRONG!     LV%02u ", (unsigned)(snap->level % 100U));
         }
         memcpy(row0, tmp, LCD_COLS);
-        memcpy(row1, "ANY KEY -> RETRY", LCD_COLS);
+        app_format_earned_retry(snap->money, row1);
         break;
     }
 }

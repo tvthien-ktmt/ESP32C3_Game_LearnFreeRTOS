@@ -12,7 +12,13 @@ typedef enum {
     SYM_PACK_MENU = 0,
     SYM_PACK_RPS,
     SYM_PACK_MEMORY,
-    SYM_PACK_SHOOTER
+    SYM_PACK_SHOOTER,
+    SYM_PACK_DINO,
+    SYM_PACK_MOLE,
+    SYM_PACK_RUSH,
+    SYM_PACK_RHYTHM,
+    SYM_PACK_FLAPPY,
+    SYM_PACK_SLOTS
 } game_symbol_pack_t;
 
 /* --------------------------------------------------------------------------
@@ -79,6 +85,69 @@ typedef enum {
 #define SHOOTER_BRICK_TOP     ((uint8_t)0xDF) // CGROM top brick dot
 #define SHOOTER_BRICK_BOT     ((uint8_t)0xA1) // CGROM bottom brick dot
 #define SHOOTER_SPACE         ((uint8_t)0x20) // Space
+
+/* --------------------------------------------------------------------------
+ * Game 4: Dino Run (CGRAM 0..6)
+ * -------------------------------------------------------------------------- */
+#define DINO_SYM_RUN_A        ((uint8_t)0)
+#define DINO_SYM_RUN_B        ((uint8_t)1)
+#define DINO_SYM_DUCK         ((uint8_t)2)
+#define DINO_SYM_CACTUS_1     ((uint8_t)3)
+#define DINO_SYM_CACTUS_2     ((uint8_t)4)
+#define DINO_SYM_BIRD         ((uint8_t)5)
+#define DINO_SYM_LEVEL        ((uint8_t)6)
+
+/* --------------------------------------------------------------------------
+ * Game 5: Whack-a-Mole (CGRAM 0..5)
+ * -------------------------------------------------------------------------- */
+#define MOLE_SYM_HOLE         ((uint8_t)0)
+#define MOLE_SYM_NORMAL       ((uint8_t)1)
+#define MOLE_SYM_GOLD         ((uint8_t)2)
+#define MOLE_SYM_BOMB         ((uint8_t)3)
+#define MOLE_SYM_HIT          ((uint8_t)4)
+#define MOLE_SYM_BAR          ((uint8_t)5)
+
+/* --------------------------------------------------------------------------
+ * Game 6: Highway Rush (CGRAM 0..7)
+ * -------------------------------------------------------------------------- */
+#define RUSH_CAR_TOP          ((uint8_t)0)
+#define RUSH_CAR_BOT          ((uint8_t)1)
+#define RUSH_OBS_BOTH         ((uint8_t)2)
+#define RUSH_OBS_TOP          ((uint8_t)3)
+#define RUSH_OBS_BOT          ((uint8_t)4)
+#define RUSH_COIN_TOP         ((uint8_t)5)
+#define RUSH_COIN_BOT         ((uint8_t)6)
+#define RUSH_WALL             ((uint8_t)7)
+
+/* --------------------------------------------------------------------------
+ * Game 7: Rhythm Beat (CGRAM 0..5)
+ * -------------------------------------------------------------------------- */
+#define RHY_SYM_HEART         ((uint8_t)0)
+#define RHY_SYM_NOTE_TOP      ((uint8_t)1)
+#define RHY_SYM_NOTE_BOT      ((uint8_t)2)
+#define RHY_SYM_NOTE_LOW      ((uint8_t)3)
+#define RHY_SYM_COIN_TOP      ((uint8_t)4)
+#define RHY_SYM_COIN_BOT      ((uint8_t)5)
+
+/* --------------------------------------------------------------------------
+ * Game 8: Flappy Cave (CGRAM 0..7)
+ * -------------------------------------------------------------------------- */
+#define FLAP_BIRD_TOP         ((uint8_t)0)
+#define FLAP_BIRD_BOT         ((uint8_t)1)
+#define FLAP_PIPE_BOTH        ((uint8_t)2)
+#define FLAP_PIPE_TOP         ((uint8_t)3)
+#define FLAP_PIPE_BOT         ((uint8_t)4)
+#define FLAP_COIN_TOP         ((uint8_t)5)
+#define FLAP_COIN_BOT         ((uint8_t)6)
+#define FLAP_WALL             ((uint8_t)7)
+
+/* --------------------------------------------------------------------------
+ * Game 9: Lucky 777 Slots (CGRAM 0..3)
+ * -------------------------------------------------------------------------- */
+#define SLOT_SYM_STAR         ((uint8_t)0)
+#define SLOT_SYM_DIAMOND      ((uint8_t)1)
+#define SLOT_SYM_HEART        ((uint8_t)2)
+#define SLOT_SYM_CROWN        ((uint8_t)3)
 
 /* --------------------------------------------------------------------------
  * Glyph Tables & Helpers

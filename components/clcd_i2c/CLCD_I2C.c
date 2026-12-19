@@ -12,10 +12,11 @@ static const char *TAG = "CLCD_I2C";
 
 static void CLCD_DelayMs(uint16_t ms)
 {
-    if (ms >= portTICK_PERIOD_MS) {
-        vTaskDelay(pdMS_TO_TICKS(ms));
-    } else {
-        esp_rom_delay_us((uint32_t)ms * 1000U);
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    if (ticks > 0U) {
+        vTaskDelay(ticks);
+    } else if (ms > 0U) {
+        vTaskDelay(pdMS_TO_TICKS(portTICK_PERIOD_MS));
     }
 }
 
@@ -44,17 +45,16 @@ static esp_err_t CLCD_WriteI2C(CLCD_I2C_Name *LCD, uint8_t Data, uint8_t Mode)
         Data_L,
     };
 
-    static bool tx_failed = false;
     esp_err_t err = i2c_master_transmit(LCD->dev_handle, Data_I2C, sizeof(Data_I2C), 100);
     if (err != ESP_OK) {
-        if (!tx_failed) {
+        if (!LCD->tx_failed) {
             ESP_LOGW(TAG, "I2C transmit failed (addr 0x%02X): %s", LCD->ADDRESS, esp_err_to_name(err));
-            tx_failed = true;
+            LCD->tx_failed = true;
         }
     } else {
-        tx_failed = false;
+        LCD->tx_failed = false;
     }
-    esp_rom_delay_us(60);
+    esp_rom_delay_us(40);
     return err;
 }
 
@@ -79,17 +79,19 @@ esp_err_t CLCD_I2C_Init(CLCD_I2C_Name *LCD, i2c_master_bus_handle_t bus_handle,
     LCD->CURSORSHIFT = LCD_CURSORSHIFT | LCD_CURSORMOVE | LCD_MOVERIGHT;
     LCD->BACKLIGHT = LCD_BACKLIGHT;
     LCD->initialized = false;
+    LCD->tx_failed = false;
 
     esp_err_t probe_err = i2c_master_probe(bus_handle, addr7, 100);
     if (probe_err != ESP_OK) {
         ESP_LOGW(TAG, "LCD not detected at 7-bit addr 0x%02X (%s). Check wiring/address.",
                  addr7, esp_err_to_name(probe_err));
+        return probe_err;
     }
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = addr7,
-        .scl_speed_hz = 100000,
+        .scl_speed_hz = 400000,
     };
     esp_err_t err = i2c_master_bus_add_device(bus_handle, &dev_cfg, &LCD->dev_handle);
     if (err != ESP_OK) {
@@ -97,10 +99,6 @@ esp_err_t CLCD_I2C_Init(CLCD_I2C_Name *LCD, i2c_master_bus_handle_t bus_handle,
         return err;
     }
     LCD->initialized = true;
-
-    if (probe_err != ESP_OK) {
-        return probe_err;
-    }
 
     // HD44780 4-bit initialization sequence
     CLCD_DelayMs(50);
@@ -228,8 +226,7 @@ void CLCD_I2C_CreateChar(CLCD_I2C_Name *LCD, uint8_t location, const uint8_t cha
     CLCD_WriteI2C(LCD, (uint8_t)(LCD_SETCGRAMADDR | (location << 3)), CLCD_COMMAND);
     for (int i = 0; i < 8; i++) {
         CLCD_WriteI2C(LCD, charmap[i], CLCD_DATA);
-        esp_rom_delay_us(200);
     }
     CLCD_WriteI2C(LCD, LCD_SETDDRAMADDR, CLCD_COMMAND);
-    esp_rom_delay_us(200);
+    CLCD_DelayMs(1);
 }
