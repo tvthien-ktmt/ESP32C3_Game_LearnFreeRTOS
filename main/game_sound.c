@@ -1,54 +1,124 @@
+#include <stdatomic.h>
+#include <stdbool.h>
+
 #include "driver/ledc.h"
 #include "esp_err.h"
 #include "esp_log.h"
-#include "game_manager.h"
+#include "esp_pm.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#include "app_core.h"
 
 static const char *TAG = "GAME_SOUND";
 
-#define BUZZER_LEDC_MODE      LEDC_LOW_SPEED_MODE
-#define BUZZER_LEDC_TIMER     LEDC_TIMER_0
-#define BUZZER_LEDC_CHANNEL   LEDC_CHANNEL_0
-#define BUZZER_LEDC_RES       LEDC_TIMER_10_BIT
-#define BUZZER_DUTY_ON        512U
+#define BUZZER_LEDC_MODE    LEDC_LOW_SPEED_MODE
+#define BUZZER_LEDC_TIMER   LEDC_TIMER_0
+#define BUZZER_LEDC_CHANNEL LEDC_CHANNEL_0
+#define BUZZER_LEDC_RES     LEDC_TIMER_10_BIT
+#define BUZZER_DUTY_ON      512U
+#define BUZZER_DUTY_BGM     128U
 
 typedef struct {
     uint16_t freq_hz;
     uint16_t dur_ms;
 } tone_note_t;
 
+static StaticQueue_t s_sfx_queue_ctrl;
+static uint8_t s_sfx_queue_storage[sizeof(sfx_id_t)];
 static QueueHandle_t s_sfx_queue = NULL;
-static TaskHandle_t s_sound_task_handle = NULL;
-static bool s_buzzer_ready = false;
 
-static void play_tone(uint16_t freq_hz, uint16_t dur_ms)
+static StaticTask_t s_sound_task_tcb;
+static StackType_t s_sound_task_stack[2560];
+static TaskHandle_t s_sound_task_handle = NULL;
+
+static bool s_buzzer_ready = false;
+static atomic_bool s_sound_muted = false;
+static atomic_bool s_bgm_enabled = false;
+static atomic_bool s_in_menu = true;
+
+#if CONFIG_PM_ENABLE
+static esp_pm_lock_handle_t s_pm_lock = NULL;
+#endif
+
+static uint8_t sfx_priority(sfx_id_t sfx)
 {
-    if (!s_buzzer_ready || dur_ms == 0U) {
+    switch (sfx) {
+    case SFX_GAME_OVER:
+        return 3U;
+    case SFX_WIN:
+    case SFX_LEVEL_UP:
+        return 2U;
+    case SFX_COIN:
+    case SFX_HIT:
+    case SFX_JUMP:
+    case SFX_SHOOT:
+        return 1U;
+    case SFX_CLICK:
+    case SFX_NONE:
+    default:
+        return 0U;
+    }
+}
+
+static void buzzer_set_tone(uint16_t freq_hz, uint32_t duty)
+{
+    if (!s_buzzer_ready) {
         return;
     }
-    if (freq_hz > 0U) {
+    if (freq_hz > 0U && duty > 0U) {
+#if CONFIG_PM_ENABLE
+        if (s_pm_lock != NULL) {
+            (void)esp_pm_lock_acquire(s_pm_lock);
+        }
+#endif
         (void)ledc_set_freq(BUZZER_LEDC_MODE, BUZZER_LEDC_TIMER, freq_hz);
-        (void)ledc_set_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL, BUZZER_DUTY_ON);
+        (void)ledc_set_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL, duty);
         (void)ledc_update_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL);
     } else {
         (void)ledc_set_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL, 0U);
         (void)ledc_update_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL);
+#if CONFIG_PM_ENABLE
+        if (s_pm_lock != NULL) {
+            (void)esp_pm_lock_release(s_pm_lock);
+        }
+#endif
     }
-    vTaskDelay(pdMS_TO_TICKS(dur_ms));
-    (void)ledc_set_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL, 0U);
-    (void)ledc_update_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL);
 }
 
-static void play_sequence(const tone_note_t *notes, size_t count)
+/* Returns true if interrupted by a new SFX in the queue (returned in *next_sfx) */
+static bool play_tone_interruptible(uint16_t freq_hz, uint16_t dur_ms, uint32_t duty,
+                                    sfx_id_t *next_sfx)
+{
+    if (!s_buzzer_ready || dur_ms == 0U) {
+        return false;
+    }
+    buzzer_set_tone(freq_hz, duty);
+    bool interrupted = (xQueueReceive(s_sfx_queue, next_sfx, pdMS_TO_TICKS(dur_ms)) == pdPASS);
+    buzzer_set_tone(0U, 0U);
+    return interrupted;
+}
+
+static bool play_sequence(const tone_note_t *notes, size_t count, uint32_t duty, sfx_id_t *next_sfx)
 {
     for (size_t i = 0; i < count; i++) {
-        play_tone(notes[i].freq_hz, notes[i].dur_ms);
+        if (atomic_load(&s_sound_muted)) {
+            buzzer_set_tone(0U, 0U);
+            return false;
+        }
+        if (play_tone_interruptible(notes[i].freq_hz, notes[i].dur_ms, duty, next_sfx)) {
+            return true;
+        }
     }
+    return false;
 }
 
 static void sound_task(void *pvParameters)
 {
     (void)pvParameters;
     sfx_id_t sfx = SFX_NONE;
+    size_t bgm_idx = 0U;
 
     static const tone_note_t k_click[]     = {{1200, 18}};
     static const tone_note_t k_jump[]      = {{520, 35}, {880, 45}};
@@ -58,38 +128,67 @@ static void sound_task(void *pvParameters)
     static const tone_note_t k_level_up[]  = {{523, 55}, {659, 55}, {784, 55}, {1047, 110}};
     static const tone_note_t k_win[]       = {{659, 60}, {784, 60}, {988, 60}, {1319, 140}};
     static const tone_note_t k_game_over[] = {{494, 90}, {440, 90}, {392, 90}, {294, 220}};
+    static const tone_note_t k_menu_bgm[]  = {
+        {523, 140}, {0, 40}, {659, 140}, {0, 40}, {784, 140}, {0, 40}, {659, 140}, {0, 180},
+        {587, 140}, {0, 40}, {698, 140}, {0, 40}, {880, 140}, {0, 40}, {784, 180}, {0, 280},
+    };
 
     for (;;) {
-        if (xQueueReceive(s_sfx_queue, &sfx, portMAX_DELAY) != pdPASS) {
-            continue;
+        bool has_sfx = false;
+        if (atomic_load(&s_bgm_enabled) && atomic_load(&s_in_menu) && !atomic_load(&s_sound_muted)) {
+            const tone_note_t *n = &k_menu_bgm[bgm_idx];
+            bgm_idx = (bgm_idx + 1U) % (sizeof(k_menu_bgm) / sizeof(k_menu_bgm[0]));
+            has_sfx = play_tone_interruptible(n->freq_hz, n->dur_ms, BUZZER_DUTY_BGM, &sfx);
+        } else {
+            bgm_idx = 0U;
+            has_sfx = (xQueueReceive(s_sfx_queue, &sfx, pdMS_TO_TICKS(500)) == pdPASS);
         }
-        switch (sfx) {
-        case SFX_CLICK:
-            play_sequence(k_click, sizeof(k_click) / sizeof(k_click[0]));
-            break;
-        case SFX_JUMP:
-            play_sequence(k_jump, sizeof(k_jump) / sizeof(k_jump[0]));
-            break;
-        case SFX_SHOOT:
-            play_sequence(k_shoot, sizeof(k_shoot) / sizeof(k_shoot[0]));
-            break;
-        case SFX_COIN:
-            play_sequence(k_coin, sizeof(k_coin) / sizeof(k_coin[0]));
-            break;
-        case SFX_HIT:
-            play_sequence(k_hit, sizeof(k_hit) / sizeof(k_hit[0]));
-            break;
-        case SFX_LEVEL_UP:
-            play_sequence(k_level_up, sizeof(k_level_up) / sizeof(k_level_up[0]));
-            break;
-        case SFX_WIN:
-            play_sequence(k_win, sizeof(k_win) / sizeof(k_win[0]));
-            break;
-        case SFX_GAME_OVER:
-            play_sequence(k_game_over, sizeof(k_game_over) / sizeof(k_game_over[0]));
-            break;
-        default:
-            break;
+
+        while (has_sfx) {
+            has_sfx = false;
+            if (atomic_load(&s_sound_muted)) {
+                sfx = SFX_NONE;
+                break;
+            }
+            sfx_id_t next_sfx = SFX_NONE;
+            switch (sfx) {
+            case SFX_CLICK:
+                has_sfx = play_sequence(k_click, sizeof(k_click) / sizeof(k_click[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_JUMP:
+                has_sfx = play_sequence(k_jump, sizeof(k_jump) / sizeof(k_jump[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_SHOOT:
+                has_sfx = play_sequence(k_shoot, sizeof(k_shoot) / sizeof(k_shoot[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_COIN:
+                has_sfx = play_sequence(k_coin, sizeof(k_coin) / sizeof(k_coin[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_HIT:
+                has_sfx = play_sequence(k_hit, sizeof(k_hit) / sizeof(k_hit[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_LEVEL_UP:
+                has_sfx = play_sequence(k_level_up, sizeof(k_level_up) / sizeof(k_level_up[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_WIN:
+                has_sfx = play_sequence(k_win, sizeof(k_win) / sizeof(k_win[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_GAME_OVER:
+                has_sfx = play_sequence(k_game_over, sizeof(k_game_over) / sizeof(k_game_over[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_NONE:
+            default:
+                break;
+            }
+            sfx = next_sfx;
         }
     }
 }
@@ -123,12 +222,19 @@ void app_sound_init(void)
         return;
     }
 
-    s_sfx_queue = xQueueCreate(8, sizeof(sfx_id_t));
+#if CONFIG_PM_ENABLE
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "buzzer", &s_pm_lock));
+#endif
+
+    s_sfx_queue = xQueueCreateStatic(1U, sizeof(sfx_id_t),
+                                     s_sfx_queue_storage, &s_sfx_queue_ctrl);
     configASSERT(s_sfx_queue != NULL);
 
-    BaseType_t ok = xTaskCreate(sound_task, "sound_task", 2560, NULL, 2,
-                                &s_sound_task_handle);
-    configASSERT(ok == pdPASS);
+    s_sound_task_handle = xTaskCreateStatic(
+        sound_task, "sound_task",
+        sizeof(s_sound_task_stack) / sizeof(s_sound_task_stack[0]),
+        NULL, 2, s_sound_task_stack, &s_sound_task_tcb);
+    configASSERT(s_sound_task_handle != NULL);
 
     s_buzzer_ready = true;
     ESP_LOGI(TAG, "Passive buzzer ready on GPIO%d", CONFIG_GAME_BUZZER_GPIO);
@@ -137,12 +243,32 @@ void app_sound_init(void)
 #endif
 }
 
+void app_sound_set_muted(bool muted)
+{
+    atomic_store(&s_sound_muted, muted);
+    if (muted && s_sfx_queue != NULL) {
+        xQueueReset(s_sfx_queue);
+    }
+}
+
+void app_sound_set_menu_bgm(bool enabled, bool in_menu)
+{
+    atomic_store(&s_bgm_enabled, enabled);
+    atomic_store(&s_in_menu, in_menu);
+}
+
 void app_play_sfx(sfx_id_t sfx)
 {
-    if (!s_buzzer_ready || s_sfx_queue == NULL || sfx == SFX_NONE) {
+    if (!s_buzzer_ready || s_sfx_queue == NULL || sfx == SFX_NONE ||
+        atomic_load(&s_sound_muted)) {
         return;
     }
-    if (xQueueSend(s_sfx_queue, &sfx, 0) != pdPASS) {
-        /* Drop non-critical SFX when audio queue is full */
+
+    sfx_id_t queued = SFX_NONE;
+    if (xQueuePeek(s_sfx_queue, &queued, 0) == pdPASS) {
+        if (sfx_priority(queued) > sfx_priority(sfx)) {
+            return;
+        }
     }
+    (void)xQueueOverwrite(s_sfx_queue, &sfx);
 }

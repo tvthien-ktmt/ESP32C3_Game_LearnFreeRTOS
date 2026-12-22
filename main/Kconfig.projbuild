@@ -22,25 +22,25 @@ menu "ESP32-C3 Game Console Configuration"
             7-bit PCF8574 I2C address of the 16x2 LCD.
 
     config GAME_BTN_0_GPIO
-        int "Button 0 GPIO (RPS:Scissors / Mem:Square / Shooter:Up / Menu:Up)"
-        range 0 21
+        int "Button 0 GPIO (Deep-sleep capable GPIO0..5)"
+        range 0 5
         default 0
         help
-            Active-low push button 0 GPIO.
+            Active-low push button 0 GPIO (must be in GPIO0..5 for deep sleep wakeup).
 
     config GAME_BTN_1_GPIO
-        int "Button 1 GPIO (RPS:Rock / Mem:Triangle / Shooter:Down / Menu:Down)"
-        range 0 21
+        int "Button 1 GPIO (Deep-sleep capable GPIO0..5)"
+        range 0 5
         default 1
         help
-            Active-low push button 1 GPIO.
+            Active-low push button 1 GPIO (must be in GPIO0..5 for deep sleep wakeup).
 
     config GAME_BTN_2_GPIO
-        int "Button 2 GPIO (RPS:Paper / Mem:Cross / Shooter:Shoot / Menu:Select)"
-        range 0 21
+        int "Button 2 GPIO (Deep-sleep capable GPIO0..5)"
+        range 0 5
         default 3
         help
-            Active-low push button 2 GPIO.
+            Active-low push button 2 GPIO (must be in GPIO0..5 for deep sleep wakeup).
 
     config GAME_RPS_TIMEOUT_SEC
         int "Rock-Paper-Scissors base turn timeout (seconds)"
@@ -55,5 +55,12 @@ menu "ESP32-C3 Game Console Configuration"
         default 6
         help
             GPIO connected to passive piezo buzzer for 8-bit sound effects (-1 disables).
+
+    config GAME_ENABLE_POWER_SAVE
+        bool "Enable automatic light sleep & idle deep sleep"
+        default y
+        help
+            Enables ESP-PM DFS + tickless light sleep and deep sleep after 5 minutes
+            idle. Disable while debugging over USB-Serial-JTAG if needed.
 
 endmenu

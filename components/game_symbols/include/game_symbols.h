@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "CLCD_I2C.h"
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -81,7 +82,7 @@ typedef enum {
 #define SHOOTER_BULLET_BRICK  ((uint8_t)4)    // Top: bullet, Bottom: brick
 #define SHOOTER_EMPTY_BULLET  ((uint8_t)5)    // Top: empty, Bottom: bullet
 #define SHOOTER_BULLET_EMPTY  ((uint8_t)6)    // Top: bullet, Bottom: empty
-#define SHOOTER_WALL          ((uint8_t)7)    // Checkerboard wall
+#define SHOOTER_BULLET_BULLET ((uint8_t)7)    // Top: bullet, Bottom: bullet
 #define SHOOTER_BRICK_TOP     ((uint8_t)0xDF) // CGROM top brick dot
 #define SHOOTER_BRICK_BOT     ((uint8_t)0xA1) // CGROM bottom brick dot
 #define SHOOTER_SPACE         ((uint8_t)0x20) // Space
@@ -108,10 +109,9 @@ typedef enum {
 #define MOLE_SYM_BAR          ((uint8_t)5)
 
 /* --------------------------------------------------------------------------
- * Game 6: Highway Rush (CGRAM 0..7)
+ * Game 6: Highway Rush (CGRAM 0..7; slot 0 reused for dynamic composite)
  * -------------------------------------------------------------------------- */
-#define RUSH_CAR_TOP          ((uint8_t)0)
-#define RUSH_CAR_BOT          ((uint8_t)1)
+#define RUSH_CAR_DYN          ((uint8_t)0)
 #define RUSH_OBS_BOTH         ((uint8_t)2)
 #define RUSH_OBS_TOP          ((uint8_t)3)
 #define RUSH_OBS_BOT          ((uint8_t)4)
@@ -130,10 +130,9 @@ typedef enum {
 #define RHY_SYM_COIN_BOT      ((uint8_t)5)
 
 /* --------------------------------------------------------------------------
- * Game 8: Flappy Cave (CGRAM 0..7)
+ * Game 8: Flappy Cave (CGRAM 0..7; slot 0 reused for dynamic composite)
  * -------------------------------------------------------------------------- */
-#define FLAP_BIRD_TOP         ((uint8_t)0)
-#define FLAP_BIRD_BOT         ((uint8_t)1)
+#define FLAP_BIRD_DYN         ((uint8_t)0)
 #define FLAP_PIPE_BOTH        ((uint8_t)2)
 #define FLAP_PIPE_TOP         ((uint8_t)3)
 #define FLAP_PIPE_BOT         ((uint8_t)4)
@@ -153,6 +152,7 @@ typedef enum {
  * Glyph Tables & Helpers
  * -------------------------------------------------------------------------- */
 extern const uint8_t GLYPH_PLAY_ARROW[8];
+extern const uint8_t GLYPH_HUD_WALL[8];
 
 /* Rock-Paper-Scissors glyphs */
 extern const uint8_t GLYPH_RPS_SCISSORS[8];
@@ -164,25 +164,31 @@ extern const uint8_t GLYPH_MEM_SQUARE[8];
 extern const uint8_t GLYPH_MEM_TRIANGLE[8];
 extern const uint8_t GLYPH_MEM_CROSS[8];
 
-/* Brick Shooter glyphs */
+/* Player & Composite glyphs for Shooter/Rush/Flappy */
 extern const uint8_t GLYPH_SHOOTER_CAR_TOP[8];
 extern const uint8_t GLYPH_SHOOTER_CAR_BOT[8];
-extern const uint8_t GLYPH_SHOOTER_BRICK_BRICK[8];
-extern const uint8_t GLYPH_SHOOTER_BRICK_BULLET[8];
-extern const uint8_t GLYPH_SHOOTER_BULLET_BRICK[8];
-extern const uint8_t GLYPH_SHOOTER_EMPTY_BULLET[8];
-extern const uint8_t GLYPH_SHOOTER_BULLET_EMPTY[8];
-extern const uint8_t GLYPH_SHOOTER_WALL[8];
+extern const uint8_t GLYPH_SKIN_CAR_TOP[8];
+extern const uint8_t GLYPH_SKIN_CAR_BOT[8];
+extern const uint8_t GLYPH_RUSH_OBS_TOP[8];
+extern const uint8_t GLYPH_RUSH_OBS_BOT[8];
+extern const uint8_t GLYPH_RUSH_COIN_TOP[8];
+extern const uint8_t GLYPH_RUSH_COIN_BOT[8];
+
+extern const uint8_t GLYPH_FLAP_BIRD_TOP[8];
+extern const uint8_t GLYPH_FLAP_BIRD_BOT[8];
+extern const uint8_t GLYPH_SKIN_BIRD_TOP[8];
+extern const uint8_t GLYPH_SKIN_BIRD_BOT[8];
+extern const uint8_t GLYPH_FLAP_PIPE_TOP[8];
+extern const uint8_t GLYPH_FLAP_PIPE_BOT[8];
 
 /**
  * @brief Upload the CGRAM character set required by the active screen/game.
  */
-void game_symbols_load_pack(CLCD_I2C_Name *lcd, game_symbol_pack_t pack);
+esp_err_t game_symbols_load_pack(CLCD_I2C_Name *lcd, game_symbol_pack_t pack, uint8_t skin_id);
 
 /* Rock-Paper-Scissors helpers */
 uint8_t game_symbols_rps_to_char(rps_choice_t choice);
 const char *game_symbols_rps_name(rps_choice_t choice);
-rps_outcome_t game_symbols_rps_evaluate(rps_choice_t user, rps_choice_t comp);
 
 /* Memory Sequence helpers */
 uint8_t game_symbols_mem_to_char(mem_symbol_t sym);

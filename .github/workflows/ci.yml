@@ -1,0 +1,34 @@
+name: CI Build & Host Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  host-tests:
+    name: Host Unit Tests (GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run pure C logic tests
+        run: |
+          gcc -std=c11 -Wall -Wextra -Wshadow -Wswitch-enum -Werror \
+            -Icomponents/game_logic/include \
+            components/game_logic/game_logic.c \
+            tests/host_test.c \
+            -o host_test
+          ./host_test
+
+  esp32c3-build:
+    name: ESP-IDF v6.0.2 Build (esp32c3)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build firmware
+        run: |
+          idf.py set-target esp32c3
+          idf.py build

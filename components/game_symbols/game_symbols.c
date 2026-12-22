@@ -4,6 +4,10 @@ const uint8_t GLYPH_PLAY_ARROW[8] = {
     0x08, 0x0C, 0x0E, 0x0F, 0x0E, 0x0C, 0x08, 0x00
 };
 
+const uint8_t GLYPH_HUD_WALL[8] = {
+    0x15, 0x0A, 0x15, 0x0A, 0x15, 0x0A, 0x15, 0x0A
+};
+
 /* --------------------------------------------------------------------------
  * Game 1: Rock - Paper - Scissors
  * -------------------------------------------------------------------------- */
@@ -35,7 +39,7 @@ const uint8_t GLYPH_MEM_CROSS[8] = {
 };
 
 /* --------------------------------------------------------------------------
- * Game 3: Brick Shooter
+ * Game 3: Brick Shooter & Player Car Skins
  * -------------------------------------------------------------------------- */
 const uint8_t GLYPH_SHOOTER_CAR_TOP[8] = {
     0x00, 0x1E, 0x0F, 0x1E, 0x00, 0x00, 0x00, 0x00
@@ -45,28 +49,36 @@ const uint8_t GLYPH_SHOOTER_CAR_BOT[8] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x1E, 0x0F, 0x1E
 };
 
-const uint8_t GLYPH_SHOOTER_BRICK_BRICK[8] = {
+const uint8_t GLYPH_SKIN_CAR_TOP[8] = {
+    0x08, 0x1E, 0x1F, 0x1E, 0x00, 0x00, 0x00, 0x00
+};
+
+const uint8_t GLYPH_SKIN_CAR_BOT[8] = {
+    0x00, 0x00, 0x00, 0x00, 0x08, 0x1E, 0x1F, 0x1E
+};
+
+static const uint8_t GLYPH_SHOOTER_BRICK_BRICK[8] = {
     0x0E, 0x0A, 0x0E, 0x00, 0x00, 0x0E, 0x0A, 0x0E
 };
 
-const uint8_t GLYPH_SHOOTER_BRICK_BULLET[8] = {
+static const uint8_t GLYPH_SHOOTER_BRICK_BULLET[8] = {
     0x0E, 0x0A, 0x0E, 0x00, 0x00, 0x00, 0x0E, 0x00
 };
 
-const uint8_t GLYPH_SHOOTER_BULLET_BRICK[8] = {
+static const uint8_t GLYPH_SHOOTER_BULLET_BRICK[8] = {
     0x00, 0x0E, 0x00, 0x00, 0x00, 0x0E, 0x0A, 0x0E
 };
 
-const uint8_t GLYPH_SHOOTER_EMPTY_BULLET[8] = {
+static const uint8_t GLYPH_SHOOTER_EMPTY_BULLET[8] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x00
 };
 
-const uint8_t GLYPH_SHOOTER_BULLET_EMPTY[8] = {
+static const uint8_t GLYPH_SHOOTER_BULLET_EMPTY[8] = {
     0x00, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
-const uint8_t GLYPH_SHOOTER_WALL[8] = {
-    0x15, 0x0A, 0x15, 0x0A, 0x15, 0x0A, 0x15, 0x0A
+static const uint8_t GLYPH_SHOOTER_BULLET_BULLET[8] = {
+    0x00, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x00
 };
 
 /* --------------------------------------------------------------------------
@@ -77,6 +89,12 @@ static const uint8_t GLYPH_DINO_RUN_A[8] = {
 };
 static const uint8_t GLYPH_DINO_RUN_B[8] = {
     0x07, 0x05, 0x07, 0x16, 0x1F, 0x0E, 0x02, 0x03
+};
+static const uint8_t GLYPH_SKIN_DINO_A[8] = {
+    0x0E, 0x05, 0x07, 0x17, 0x1F, 0x0E, 0x08, 0x0C
+};
+static const uint8_t GLYPH_SKIN_DINO_B[8] = {
+    0x0E, 0x05, 0x07, 0x17, 0x1F, 0x0E, 0x02, 0x03
 };
 static const uint8_t GLYPH_DINO_DUCK[8] = {
     0x00, 0x00, 0x00, 0x07, 0x1D, 0x1F, 0x0A, 0x0A
@@ -119,16 +137,16 @@ static const uint8_t GLYPH_MOLE_BAR[8] = {
 static const uint8_t GLYPH_RUSH_OBS_BOTH[8] = {
     0x1F, 0x11, 0x1F, 0x00, 0x00, 0x1F, 0x11, 0x1F
 };
-static const uint8_t GLYPH_RUSH_OBS_TOP[8] = {
+const uint8_t GLYPH_RUSH_OBS_TOP[8] = {
     0x1F, 0x11, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static const uint8_t GLYPH_RUSH_OBS_BOT[8] = {
+const uint8_t GLYPH_RUSH_OBS_BOT[8] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x11, 0x1F
 };
-static const uint8_t GLYPH_RUSH_COIN_TOP[8] = {
+const uint8_t GLYPH_RUSH_COIN_TOP[8] = {
     0x04, 0x0E, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static const uint8_t GLYPH_RUSH_COIN_BOT[8] = {
+const uint8_t GLYPH_RUSH_COIN_BOT[8] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x0E, 0x04
 };
 
@@ -154,19 +172,25 @@ static const uint8_t GLYPH_RHY_COIN_TOP[8] = {
 /* --------------------------------------------------------------------------
  * Game 8: Flappy Cave
  * -------------------------------------------------------------------------- */
-static const uint8_t GLYPH_FLAP_BIRD_TOP[8] = {
+const uint8_t GLYPH_FLAP_BIRD_TOP[8] = {
     0x06, 0x1F, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static const uint8_t GLYPH_FLAP_BIRD_BOT[8] = {
+const uint8_t GLYPH_FLAP_BIRD_BOT[8] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x1F, 0x0E
+};
+const uint8_t GLYPH_SKIN_BIRD_TOP[8] = {
+    0x0E, 0x1F, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+const uint8_t GLYPH_SKIN_BIRD_BOT[8] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x1F, 0x1E
 };
 static const uint8_t GLYPH_FLAP_PIPE_BOTH[8] = {
     0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F
 };
-static const uint8_t GLYPH_FLAP_PIPE_TOP[8] = {
+const uint8_t GLYPH_FLAP_PIPE_TOP[8] = {
     0x1F, 0x1F, 0x1F, 0x0E, 0x00, 0x00, 0x00, 0x00
 };
-static const uint8_t GLYPH_FLAP_PIPE_BOT[8] = {
+const uint8_t GLYPH_FLAP_PIPE_BOT[8] = {
     0x00, 0x00, 0x00, 0x00, 0x0E, 0x1F, 0x1F, 0x1F
 };
 
@@ -183,99 +207,147 @@ static const uint8_t GLYPH_SLOT_CROWN[8] = {
     0x00, 0x15, 0x15, 0x1F, 0x1F, 0x1F, 0x00, 0x00
 };
 
-void game_symbols_load_pack(CLCD_I2C_Name *lcd, game_symbol_pack_t pack)
+typedef struct {
+    uint8_t slot;
+    const uint8_t *glyph;
+} cgram_entry_t;
+
+static esp_err_t upload_entries(CLCD_I2C_Name *lcd, const cgram_entry_t *entries, size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        esp_err_t err = CLCD_I2C_CreateChar(lcd, entries[i].slot, entries[i].glyph);
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+esp_err_t game_symbols_load_pack(CLCD_I2C_Name *lcd, game_symbol_pack_t pack, uint8_t skin_id)
 {
     if (!lcd) {
-        return;
+        return ESP_ERR_INVALID_ARG;
     }
+
+    const bool pro = (skin_id > 0U);
 
     switch (pack) {
-    case SYM_PACK_MENU:
-        CLCD_I2C_CreateChar(lcd, MENU_SYM_CURSOR, GLYPH_PLAY_ARROW);
-        break;
-
-    case SYM_PACK_RPS:
-        CLCD_I2C_CreateChar(lcd, RPS_SYM_SCISSORS, GLYPH_RPS_SCISSORS);
-        CLCD_I2C_CreateChar(lcd, RPS_SYM_ROCK, GLYPH_RPS_ROCK);
-        CLCD_I2C_CreateChar(lcd, RPS_SYM_PAPER, GLYPH_RPS_PAPER);
-        CLCD_I2C_CreateChar(lcd, RPS_SYM_LEVEL, GLYPH_PLAY_ARROW);
-        break;
-
-    case SYM_PACK_MEMORY:
-        CLCD_I2C_CreateChar(lcd, MEM_CGRAM_SQUARE, GLYPH_MEM_SQUARE);
-        CLCD_I2C_CreateChar(lcd, MEM_CGRAM_TRIANGLE, GLYPH_MEM_TRIANGLE);
-        CLCD_I2C_CreateChar(lcd, MEM_CGRAM_CROSS, GLYPH_MEM_CROSS);
-        CLCD_I2C_CreateChar(lcd, MEM_CGRAM_CURSOR, GLYPH_PLAY_ARROW);
-        break;
-
-    case SYM_PACK_SHOOTER:
-        CLCD_I2C_CreateChar(lcd, SHOOTER_CAR_TOP, GLYPH_SHOOTER_CAR_TOP);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_CAR_BOT, GLYPH_SHOOTER_CAR_BOT);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_BRICK_BRICK, GLYPH_SHOOTER_BRICK_BRICK);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_BRICK_BULLET, GLYPH_SHOOTER_BRICK_BULLET);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_BULLET_BRICK, GLYPH_SHOOTER_BULLET_BRICK);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_EMPTY_BULLET, GLYPH_SHOOTER_EMPTY_BULLET);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_BULLET_EMPTY, GLYPH_SHOOTER_BULLET_EMPTY);
-        CLCD_I2C_CreateChar(lcd, SHOOTER_WALL, GLYPH_SHOOTER_WALL);
-        break;
-
-    case SYM_PACK_DINO:
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_RUN_A, GLYPH_DINO_RUN_A);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_RUN_B, GLYPH_DINO_RUN_B);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_DUCK, GLYPH_DINO_DUCK);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_CACTUS_1, GLYPH_DINO_CACTUS_1);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_CACTUS_2, GLYPH_DINO_CACTUS_2);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_BIRD, GLYPH_DINO_BIRD);
-        CLCD_I2C_CreateChar(lcd, DINO_SYM_LEVEL, GLYPH_PLAY_ARROW);
-        break;
-
-    case SYM_PACK_MOLE:
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_HOLE, GLYPH_MOLE_HOLE);
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_NORMAL, GLYPH_MOLE_NORMAL);
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_GOLD, GLYPH_MOLE_GOLD);
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_BOMB, GLYPH_MOLE_BOMB);
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_HIT, GLYPH_MOLE_HIT);
-        CLCD_I2C_CreateChar(lcd, MOLE_SYM_BAR, GLYPH_MOLE_BAR);
-        break;
-
-    case SYM_PACK_RUSH:
-        CLCD_I2C_CreateChar(lcd, RUSH_CAR_TOP, GLYPH_SHOOTER_CAR_TOP);
-        CLCD_I2C_CreateChar(lcd, RUSH_CAR_BOT, GLYPH_SHOOTER_CAR_BOT);
-        CLCD_I2C_CreateChar(lcd, RUSH_OBS_BOTH, GLYPH_RUSH_OBS_BOTH);
-        CLCD_I2C_CreateChar(lcd, RUSH_OBS_TOP, GLYPH_RUSH_OBS_TOP);
-        CLCD_I2C_CreateChar(lcd, RUSH_OBS_BOT, GLYPH_RUSH_OBS_BOT);
-        CLCD_I2C_CreateChar(lcd, RUSH_COIN_TOP, GLYPH_RUSH_COIN_TOP);
-        CLCD_I2C_CreateChar(lcd, RUSH_COIN_BOT, GLYPH_RUSH_COIN_BOT);
-        CLCD_I2C_CreateChar(lcd, RUSH_WALL, GLYPH_SHOOTER_WALL);
-        break;
-
-    case SYM_PACK_RHYTHM:
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_HEART, GLYPH_RHY_HEART);
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_NOTE_TOP, GLYPH_RHY_NOTE_TOP);
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_NOTE_BOT, GLYPH_RHY_NOTE_BOT);
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_NOTE_LOW, GLYPH_RHY_NOTE_LOW);
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_COIN_TOP, GLYPH_RHY_COIN_TOP);
-        CLCD_I2C_CreateChar(lcd, RHY_SYM_COIN_BOT, GLYPH_RUSH_COIN_BOT);
-        break;
-
-    case SYM_PACK_FLAPPY:
-        CLCD_I2C_CreateChar(lcd, FLAP_BIRD_TOP, GLYPH_FLAP_BIRD_TOP);
-        CLCD_I2C_CreateChar(lcd, FLAP_BIRD_BOT, GLYPH_FLAP_BIRD_BOT);
-        CLCD_I2C_CreateChar(lcd, FLAP_PIPE_BOTH, GLYPH_FLAP_PIPE_BOTH);
-        CLCD_I2C_CreateChar(lcd, FLAP_PIPE_TOP, GLYPH_FLAP_PIPE_TOP);
-        CLCD_I2C_CreateChar(lcd, FLAP_PIPE_BOT, GLYPH_FLAP_PIPE_BOT);
-        CLCD_I2C_CreateChar(lcd, FLAP_COIN_TOP, GLYPH_RUSH_COIN_TOP);
-        CLCD_I2C_CreateChar(lcd, FLAP_COIN_BOT, GLYPH_RUSH_COIN_BOT);
-        CLCD_I2C_CreateChar(lcd, FLAP_WALL, GLYPH_SHOOTER_WALL);
-        break;
-
-    case SYM_PACK_SLOTS:
-        CLCD_I2C_CreateChar(lcd, SLOT_SYM_STAR, GLYPH_SLOT_STAR);
-        CLCD_I2C_CreateChar(lcd, SLOT_SYM_DIAMOND, GLYPH_SLOT_DIAMOND);
-        CLCD_I2C_CreateChar(lcd, SLOT_SYM_HEART, GLYPH_RHY_HEART);
-        CLCD_I2C_CreateChar(lcd, SLOT_SYM_CROWN, GLYPH_SLOT_CROWN);
-        break;
+    case SYM_PACK_MENU: {
+        const cgram_entry_t e[] = {
+            {MENU_SYM_CURSOR, GLYPH_PLAY_ARROW},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
     }
+
+    case SYM_PACK_RPS: {
+        const cgram_entry_t e[] = {
+            {RPS_SYM_SCISSORS, GLYPH_RPS_SCISSORS},
+            {RPS_SYM_ROCK, GLYPH_RPS_ROCK},
+            {RPS_SYM_PAPER, GLYPH_RPS_PAPER},
+            {RPS_SYM_LEVEL, GLYPH_PLAY_ARROW},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_MEMORY: {
+        const cgram_entry_t e[] = {
+            {MEM_CGRAM_SQUARE, GLYPH_MEM_SQUARE},
+            {MEM_CGRAM_TRIANGLE, GLYPH_MEM_TRIANGLE},
+            {MEM_CGRAM_CROSS, GLYPH_MEM_CROSS},
+            {MEM_CGRAM_CURSOR, GLYPH_PLAY_ARROW},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_SHOOTER: {
+        const cgram_entry_t e[] = {
+            {SHOOTER_CAR_TOP, pro ? GLYPH_SKIN_CAR_TOP : GLYPH_SHOOTER_CAR_TOP},
+            {SHOOTER_CAR_BOT, pro ? GLYPH_SKIN_CAR_BOT : GLYPH_SHOOTER_CAR_BOT},
+            {SHOOTER_BRICK_BRICK, GLYPH_SHOOTER_BRICK_BRICK},
+            {SHOOTER_BRICK_BULLET, GLYPH_SHOOTER_BRICK_BULLET},
+            {SHOOTER_BULLET_BRICK, GLYPH_SHOOTER_BULLET_BRICK},
+            {SHOOTER_EMPTY_BULLET, GLYPH_SHOOTER_EMPTY_BULLET},
+            {SHOOTER_BULLET_EMPTY, GLYPH_SHOOTER_BULLET_EMPTY},
+            {SHOOTER_BULLET_BULLET, GLYPH_SHOOTER_BULLET_BULLET},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_DINO: {
+        const cgram_entry_t e[] = {
+            {DINO_SYM_RUN_A, pro ? GLYPH_SKIN_DINO_A : GLYPH_DINO_RUN_A},
+            {DINO_SYM_RUN_B, pro ? GLYPH_SKIN_DINO_B : GLYPH_DINO_RUN_B},
+            {DINO_SYM_DUCK, GLYPH_DINO_DUCK},
+            {DINO_SYM_CACTUS_1, GLYPH_DINO_CACTUS_1},
+            {DINO_SYM_CACTUS_2, GLYPH_DINO_CACTUS_2},
+            {DINO_SYM_BIRD, GLYPH_DINO_BIRD},
+            {DINO_SYM_LEVEL, GLYPH_PLAY_ARROW},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_MOLE: {
+        const cgram_entry_t e[] = {
+            {MOLE_SYM_HOLE, GLYPH_MOLE_HOLE},
+            {MOLE_SYM_NORMAL, GLYPH_MOLE_NORMAL},
+            {MOLE_SYM_GOLD, GLYPH_MOLE_GOLD},
+            {MOLE_SYM_BOMB, GLYPH_MOLE_BOMB},
+            {MOLE_SYM_HIT, GLYPH_MOLE_HIT},
+            {MOLE_SYM_BAR, GLYPH_MOLE_BAR},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_RUSH: {
+        const cgram_entry_t e[] = {
+            {RUSH_CAR_DYN, pro ? GLYPH_SKIN_CAR_TOP : GLYPH_SHOOTER_CAR_TOP},
+            {RUSH_OBS_BOTH, GLYPH_RUSH_OBS_BOTH},
+            {RUSH_OBS_TOP, GLYPH_RUSH_OBS_TOP},
+            {RUSH_OBS_BOT, GLYPH_RUSH_OBS_BOT},
+            {RUSH_COIN_TOP, GLYPH_RUSH_COIN_TOP},
+            {RUSH_COIN_BOT, GLYPH_RUSH_COIN_BOT},
+            {RUSH_WALL, GLYPH_HUD_WALL},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_RHYTHM: {
+        const cgram_entry_t e[] = {
+            {RHY_SYM_HEART, GLYPH_RHY_HEART},
+            {RHY_SYM_NOTE_TOP, GLYPH_RHY_NOTE_TOP},
+            {RHY_SYM_NOTE_BOT, GLYPH_RHY_NOTE_BOT},
+            {RHY_SYM_NOTE_LOW, GLYPH_RHY_NOTE_LOW},
+            {RHY_SYM_COIN_TOP, GLYPH_RHY_COIN_TOP},
+            {RHY_SYM_COIN_BOT, GLYPH_RUSH_COIN_BOT},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_FLAPPY: {
+        const cgram_entry_t e[] = {
+            {FLAP_BIRD_DYN, pro ? GLYPH_SKIN_BIRD_TOP : GLYPH_FLAP_BIRD_TOP},
+            {FLAP_PIPE_BOTH, GLYPH_FLAP_PIPE_BOTH},
+            {FLAP_PIPE_TOP, GLYPH_FLAP_PIPE_TOP},
+            {FLAP_PIPE_BOT, GLYPH_FLAP_PIPE_BOT},
+            {FLAP_COIN_TOP, GLYPH_RUSH_COIN_TOP},
+            {FLAP_COIN_BOT, GLYPH_RUSH_COIN_BOT},
+            {FLAP_WALL, GLYPH_HUD_WALL},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+
+    case SYM_PACK_SLOTS: {
+        const cgram_entry_t e[] = {
+            {SLOT_SYM_STAR, GLYPH_SLOT_STAR},
+            {SLOT_SYM_DIAMOND, GLYPH_SLOT_DIAMOND},
+            {SLOT_SYM_HEART, GLYPH_RHY_HEART},
+            {SLOT_SYM_CROWN, GLYPH_SLOT_CROWN},
+        };
+        return upload_entries(lcd, e, sizeof(e) / sizeof(e[0]));
+    }
+    }
+
+    return ESP_OK;
 }
 
 uint8_t game_symbols_rps_to_char(rps_choice_t choice)
@@ -287,6 +359,7 @@ uint8_t game_symbols_rps_to_char(rps_choice_t choice)
         return RPS_SYM_ROCK;
     case RPS_PAPER:
         return RPS_SYM_PAPER;
+    case RPS_NONE:
     default:
         return SYM_EMPTY;
     }
@@ -301,25 +374,10 @@ const char *game_symbols_rps_name(rps_choice_t choice)
         return "ROCK";
     case RPS_PAPER:
         return "PAPER";
+    case RPS_NONE:
     default:
         return "NONE";
     }
-}
-
-rps_outcome_t game_symbols_rps_evaluate(rps_choice_t user, rps_choice_t comp)
-{
-    if (user == RPS_NONE || comp == RPS_NONE) {
-        return RPS_OUTCOME_PENDING;
-    }
-    if (user == comp) {
-        return RPS_OUTCOME_DRAW;
-    }
-    if ((user == RPS_SCISSORS && comp == RPS_PAPER) ||
-        (user == RPS_ROCK && comp == RPS_SCISSORS) ||
-        (user == RPS_PAPER && comp == RPS_ROCK)) {
-        return RPS_OUTCOME_WIN;
-    }
-    return RPS_OUTCOME_LOSE;
 }
 
 uint8_t game_symbols_mem_to_char(mem_symbol_t sym)
@@ -331,6 +389,7 @@ uint8_t game_symbols_mem_to_char(mem_symbol_t sym)
         return MEM_CGRAM_TRIANGLE;
     case MEM_SYM_CROSS:
         return MEM_CGRAM_CROSS;
+    case MEM_SYM_NONE:
     default:
         return SYM_EMPTY;
     }
@@ -345,6 +404,7 @@ const char *game_symbols_mem_name(mem_symbol_t sym)
         return "TRIANGLE";
     case MEM_SYM_CROSS:
         return "CROSS";
+    case MEM_SYM_NONE:
     default:
         return "NONE";
     }

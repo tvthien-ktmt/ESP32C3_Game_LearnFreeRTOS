@@ -3,3 +3,5 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES clcd_i2c
 )
+
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wextra -Wshadow -Wswitch-enum)

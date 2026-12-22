@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS "main.c"
+         "app_screens.c"
          "game_sound.c"
          "game_rps.c"
          "game_memory.c"
@@ -11,5 +12,7 @@ idf_component_register(
          "game_flappy.c"
          "game_slots.c"
     INCLUDE_DIRS "."
-    REQUIRES clcd_i2c game_symbols esp_driver_gpio esp_driver_i2c esp_driver_ledc freertos esp_hw_support log nvs_flash
+    REQUIRES clcd_i2c game_symbols game_logic esp_driver_gpio esp_driver_i2c esp_driver_ledc freertos esp_hw_support esp_pm esp_system log nvs_flash
 )
+
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wextra -Wshadow -Wswitch-enum)

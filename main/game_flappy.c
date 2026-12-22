@@ -3,7 +3,7 @@
 
 #include "esp_log.h"
 #include "esp_random.h"
-#include "game_manager.h"
+#include "app_state.h"
 
 static const char *TAG = "GAME_FLAPPY";
 
@@ -12,138 +12,116 @@ static const char *TAG = "GAME_FLAPPY";
 #define FLAP_COIN_REWARD     3U
 #define FLAP_LEVEL_BONUS     10U
 #define FLAP_PIPES_PER_LEVEL 5U
+#define FLAP_TICK_BASE_MS    220U
+#define FLAP_TICK_MIN_MS     130U
 
 static uint32_t flappy_period_for_level(uint32_t level)
 {
-    uint32_t base = 220U;
-    uint32_t dec = (level > 1U) ? ((level - 1U) * 15U) : 0U;
-    if (base <= dec + 120U) {
-        return 120U;
-    }
-    return base - dec;
+    return logic_scale_period_ms(FLAP_TICK_BASE_MS, FLAP_TICK_MIN_MS, 15U,
+                                 level, app_get_difficulty());
 }
 
 static void flappy_start_game(void)
 {
-    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) != pdPASS) {
-        ESP_LOGE(TAG, "flappy_start_game mutex timeout");
-        return;
-    }
-    flappy_game_t *g = &g_app.flappy;
+    flappy_game_t *g = &g_app.game.flappy;
     memset(g, 0, sizeof(*g));
     g->state = FLAPPY_STATE_PLAYING;
     g->level = 1U;
     g->bird_y = 1U;
     g->pipe_cd = 4U;
-    xSemaphoreGive(g_game_mutex);
 
+    app_record_game_start();
+    app_mark_screen_enter();
     app_arcade_timer_start(flappy_period_for_level(1U), GAME_MODE_FLAPPY);
-    app_request_lcd_update();
     ESP_LOGI(TAG, "Flappy Cave started!");
 }
 
-void game_flappy_enter(void)
+static void flappy_enter(void)
 {
     app_arcade_timer_stop();
-    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
-        memset(&g_app.flappy, 0, sizeof(g_app.flappy));
-        g_app.flappy.state = FLAPPY_STATE_START;
-        g_app.flappy.level = 1U;
-        g_app.flappy.bird_y = 1U;
-        xSemaphoreGive(g_game_mutex);
-    } else {
-        ESP_LOGE(TAG, "game_flappy_enter mutex timeout");
-    }
-    app_request_lcd_update();
+    memset(&g_app.game.flappy, 0, sizeof(g_app.game.flappy));
+    g_app.game.flappy.state = FLAPPY_STATE_START;
+    g_app.game.flappy.level = 1U;
+    g_app.game.flappy.bird_y = 1U;
+    app_mark_screen_enter();
 }
 
-void game_flappy_handle_input(const user_input_msg_t *msg)
+static void flappy_stop(void)
 {
-    flappy_state_t cur_state = FLAPPY_STATE_START;
-    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
-        cur_state = g_app.flappy.state;
-        xSemaphoreGive(g_game_mutex);
-    } else {
-        ESP_LOGE(TAG, "game_flappy_handle_input state mutex timeout");
-        return;
-    }
+    app_arcade_timer_stop();
+}
 
-    if (cur_state != FLAPPY_STATE_PLAYING) {
+static bool flappy_check_bird_cell(flappy_game_t *g, sfx_id_t *out_sfx)
+{
+    uint8_t cell = g->cols[g->bird_y][FLAP_BIRD_COL];
+    if (cell == FLAPPY_CELL_PIPE) {
+        if (app_try_consume_shield()) {
+            g->cols[g->bird_y][FLAP_BIRD_COL] = FLAPPY_CELL_EMPTY;
+            *out_sfx = SFX_HIT;
+            return false;
+        }
+        g->state = FLAPPY_STATE_END;
+        app_arcade_timer_stop();
+        app_record_score(7U, g->pipes_passed, false);
+        app_arm_end_lockout();
+        app_play_sfx(SFX_GAME_OVER);
+        return true;
+    }
+    if (cell == FLAPPY_CELL_COIN) {
+        g->cols[g->bird_y][FLAP_BIRD_COL] = FLAPPY_CELL_EMPTY;
+        g->money += FLAP_COIN_REWARD;
+        app_wallet_add(FLAP_COIN_REWARD);
+        *out_sfx = SFX_COIN;
+    }
+    return false;
+}
+
+static void flappy_on_input(const user_input_msg_t *msg)
+{
+    flappy_game_t *g = &g_app.game.flappy;
+
+    if (g->state != FLAPPY_STATE_PLAYING) {
         flappy_start_game();
         return;
     }
 
-    bool updated = false;
-    bool crashed = false;
+    bool moved = false;
     sfx_id_t sfx = SFX_NONE;
 
-    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) == pdPASS) {
-        flappy_game_t *g = &g_app.flappy;
-        if (g->state == FLAPPY_STATE_PLAYING) {
-            if (msg->action == BTN_ACT_0 || msg->action == BTN_ACT_2) {
-                if (g->bird_y > 0U) {
-                    g->bird_y--;
-                }
-                g->grav_div = 0U;
-                sfx = SFX_JUMP;
-                updated = true;
-            } else if (msg->action == BTN_ACT_1) {
-                if (g->bird_y < 3U) {
-                    g->bird_y++;
-                }
-                g->grav_div = 0U;
-                sfx = SFX_CLICK;
-                updated = true;
-            }
-            if (updated) {
-                uint8_t cell = g->cols[g->bird_y][FLAP_BIRD_COL];
-                if (cell == 1U) {
-                    g->state = FLAPPY_STATE_END;
-                    crashed = true;
-                } else if (cell == 2U) {
-                    g->cols[g->bird_y][FLAP_BIRD_COL] = 0U;
-                    g->money += FLAP_COIN_REWARD;
-                    app_wallet_add_locked(FLAP_COIN_REWARD);
-                    sfx = SFX_COIN;
-                }
-            }
+    if (msg->action == BTN_ACT_0 || msg->action == BTN_ACT_2) {
+        if (g->bird_y > 0U) {
+            g->bird_y--;
         }
-        xSemaphoreGive(g_game_mutex);
-    } else {
-        ESP_LOGE(TAG, "game_flappy_handle_input update mutex timeout");
-        return;
+        g->grav_div = 0U;
+        sfx = SFX_JUMP;
+        moved = true;
+    } else if (msg->action == BTN_ACT_1) {
+        if (g->bird_y < 3U) {
+            g->bird_y++;
+        }
+        g->grav_div = 0U;
+        sfx = SFX_CLICK;
+        moved = true;
     }
 
-    if (crashed) {
-        app_arcade_timer_stop();
-        app_play_sfx(SFX_GAME_OVER);
-    } else if (sfx != SFX_NONE) {
-        app_play_sfx(sfx);
-    }
-    if (updated) {
-        app_request_lcd_update();
+    if (moved) {
+        if (flappy_check_bird_cell(g, &sfx)) {
+            return;
+        }
+        if (sfx != SFX_NONE) {
+            app_play_sfx(sfx);
+        }
     }
 }
 
-void game_flappy_handle_timer(timer_evt_type_t evt)
+static void flappy_on_timer(timer_evt_type_t evt)
 {
     if (evt != TIMER_EVT_ARCADE_TICK) {
         return;
     }
 
-    bool crashed = false;
-    bool level_up = false;
-    uint32_t new_period = 220U;
-    sfx_id_t sfx = SFX_NONE;
-
-    if (xSemaphoreTake(g_game_mutex, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) != pdPASS) {
-        ESP_LOGE(TAG, "game_flappy_handle_timer mutex timeout");
-        return;
-    }
-
-    flappy_game_t *g = &g_app.flappy;
+    flappy_game_t *g = &g_app.game.flappy;
     if (g->state != FLAPPY_STATE_PLAYING) {
-        xSemaphoreGive(g_game_mutex);
         return;
     }
 
@@ -157,91 +135,75 @@ void game_flappy_handle_timer(timer_evt_type_t evt)
 
     bool had_pipe_at_bird = false;
     for (int y = 0; y < 4; y++) {
-        if (g->cols[y][FLAP_BIRD_COL] == 1U) {
+        if (g->cols[y][FLAP_BIRD_COL] == FLAPPY_CELL_PIPE) {
             had_pipe_at_bird = true;
         }
     }
 
     for (int y = 0; y < 4; y++) {
-        for (int c = 0; c < 12; c++) {
+        for (int c = 0; c < (int)ARCADE_FIELD_COLS - 1; c++) {
             g->cols[y][c] = g->cols[y][c + 1];
         }
-        g->cols[y][12] = 0U;
+        g->cols[y][ARCADE_FIELD_COLS - 1U] = FLAPPY_CELL_EMPTY;
     }
 
     if (g->pipe_cd > 0U) {
         g->pipe_cd--;
     } else {
-        uint8_t gap_top = (uint8_t)(esp_random() % 3U); /* 2-cell gap: {0,1},{1,2},{2,3} */
+        uint8_t gap_top = (uint8_t)(esp_random() % 3U);
         for (uint8_t y = 0; y < 4U; y++) {
             if (y != gap_top && y != gap_top + 1U) {
-                g->cols[y][12] = 1U;
+                g->cols[y][ARCADE_FIELD_COLS - 1U] = FLAPPY_CELL_PIPE;
             }
         }
         if ((esp_random() % 2U) == 0U) {
             uint8_t coin_y = gap_top + (uint8_t)(esp_random() % 2U);
-            g->cols[coin_y][12] = 2U;
+            g->cols[coin_y][ARCADE_FIELD_COLS - 1U] = FLAPPY_CELL_COIN;
         }
         g->pipe_cd = 3U;
     }
 
-    if (g->cols[g->bird_y][FLAP_BIRD_COL] == 1U) {
-        g->state = FLAPPY_STATE_END;
-        crashed = true;
-    } else {
-        if (g->cols[g->bird_y][FLAP_BIRD_COL] == 2U) {
-            g->cols[g->bird_y][FLAP_BIRD_COL] = 0U;
-            g->money += FLAP_COIN_REWARD;
-            app_wallet_add_locked(FLAP_COIN_REWARD);
-            sfx = SFX_COIN;
-        }
-
-        if (had_pipe_at_bird) {
-            g->pipes_passed++;
-            uint32_t earned = FLAP_PIPE_REWARD;
-            uint32_t nl = 1U + (g->pipes_passed / FLAP_PIPES_PER_LEVEL);
-            if (nl > g->level) {
-                g->level = nl;
-                earned += FLAP_LEVEL_BONUS;
-                new_period = flappy_period_for_level(nl);
-                level_up = true;
-                sfx = SFX_LEVEL_UP;
-            }
-            g->money += earned;
-            app_wallet_add_locked(earned);
-        }
+    sfx_id_t sfx = SFX_NONE;
+    if (flappy_check_bird_cell(g, &sfx)) {
+        return;
     }
 
-    xSemaphoreGive(g_game_mutex);
-
-    if (crashed) {
-        app_arcade_timer_stop();
-        app_play_sfx(SFX_GAME_OVER);
-    } else {
-        if (level_up) {
-            app_arcade_timer_set_period(new_period);
+    if (had_pipe_at_bird) {
+        g->pipes_passed++;
+        uint32_t earned = FLAP_PIPE_REWARD;
+        uint32_t nl = 1U + (g->pipes_passed / FLAP_PIPES_PER_LEVEL);
+        if (nl > g->level) {
+            g->level = nl;
+            earned += FLAP_LEVEL_BONUS;
+            app_arcade_timer_set_period(flappy_period_for_level(nl));
+            sfx = SFX_LEVEL_UP;
         }
-        if (sfx != SFX_NONE) {
-            app_play_sfx(sfx);
-        }
+        g->money += earned;
+        app_wallet_add(earned);
     }
 
-    app_request_lcd_update();
+    if (sfx != SFX_NONE) {
+        app_play_sfx(sfx);
+    }
 }
 
 static uint8_t flappy_pack_cell(uint8_t top, uint8_t bot)
 {
-    if (top == 1U && bot == 1U) return FLAP_PIPE_BOTH;
-    if (top == 1U)              return FLAP_PIPE_TOP;
-    if (bot == 1U)              return FLAP_PIPE_BOT;
-    if (top == 2U)              return FLAP_COIN_TOP;
-    if (bot == 2U)              return FLAP_COIN_BOT;
+    if (top == FLAPPY_CELL_PIPE && bot == FLAPPY_CELL_PIPE) return FLAP_PIPE_BOTH;
+    if (top == FLAPPY_CELL_PIPE)                            return FLAP_PIPE_TOP;
+    if (bot == FLAPPY_CELL_PIPE)                            return FLAP_PIPE_BOT;
+    if (top == FLAPPY_CELL_COIN)                            return FLAP_COIN_TOP;
+    if (bot == FLAPPY_CELL_COIN)                            return FLAP_COIN_BOT;
     return SYM_EMPTY;
 }
 
-void game_flappy_render(const flappy_game_t *snap, uint8_t row0[LCD_COLS], uint8_t row1[LCD_COLS])
+static void flappy_render(lcd_frame_t *frame)
 {
+    const flappy_game_t *snap = &g_app.game.flappy;
+    uint8_t *row0 = frame->row[0];
+    uint8_t *row1 = frame->row[1];
     char tmp[24];
+
     memset(row0, SYM_EMPTY, LCD_COLS);
     memset(row1, SYM_EMPTY, LCD_COLS);
 
@@ -251,37 +213,55 @@ void game_flappy_render(const flappy_game_t *snap, uint8_t row0[LCD_COLS], uint8
         memcpy(row1, "0/2:UP  1:DOWN  ", LCD_COLS);
         break;
 
-    case FLAPPY_STATE_PLAYING:
-        for (int c = 0; c < 13; c++) {
+    case FLAPPY_STATE_PLAYING: {
+        for (int c = 0; c < (int)ARCADE_FIELD_COLS; c++) {
             row0[c] = flappy_pack_cell(snap->cols[0][c], snap->cols[1][c]);
             row1[c] = flappy_pack_cell(snap->cols[2][c], snap->cols[3][c]);
         }
-        if (snap->bird_y == 0U)      row0[FLAP_BIRD_COL] = FLAP_BIRD_TOP;
-        else if (snap->bird_y == 1U) row0[FLAP_BIRD_COL] = FLAP_BIRD_BOT;
-        else if (snap->bird_y == 2U) row1[FLAP_BIRD_COL] = FLAP_BIRD_TOP;
-        else                         row1[FLAP_BIRD_COL] = FLAP_BIRD_BOT;
 
-        row0[13] = FLAP_WALL;
-        snprintf(tmp, sizeof(tmp), "%2u", (unsigned)(snap->level % 100U));
-        row0[14] = (uint8_t)tmp[0];
-        row0[15] = (uint8_t)tmp[1];
-
-        if (snap->money < 100U) {
-            row1[13] = SYM_SCORE_ICON;
-            snprintf(tmp, sizeof(tmp), "%2u", (unsigned)snap->money);
-            row1[14] = (uint8_t)tmp[0];
-            row1[15] = (uint8_t)tmp[1];
-        } else {
-            uint32_t disp = (snap->money > 999U) ? 999U : snap->money;
-            snprintf(tmp, sizeof(tmp), "%3u", (unsigned)disp);
-            memcpy(&row1[13], tmp, 3U);
+        const bool pro = (app_get_skin_id() > 0U);
+        const bool is_top_half = ((snap->bird_y & 1U) == 0U);
+        const uint8_t *bird_glyph = is_top_half
+                                        ? (pro ? GLYPH_SKIN_BIRD_TOP : GLYPH_FLAP_BIRD_TOP)
+                                        : (pro ? GLYPH_SKIN_BIRD_BOT : GLYPH_FLAP_BIRD_BOT);
+        uint8_t other_y = (uint8_t)(snap->bird_y ^ 1U);
+        uint8_t other_cell = snap->cols[other_y][FLAP_BIRD_COL];
+        const uint8_t *overlay = NULL;
+        if (other_cell == FLAPPY_CELL_PIPE) {
+            overlay = is_top_half ? GLYPH_FLAP_PIPE_BOT : GLYPH_FLAP_PIPE_TOP;
+        } else if (other_cell == FLAPPY_CELL_COIN) {
+            overlay = is_top_half ? GLYPH_RUSH_COIN_BOT : GLYPH_RUSH_COIN_TOP;
         }
+
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = FLAP_BIRD_DYN;
+        logic_compose_glyph_or(bird_glyph, overlay, frame->dyn.dyn_bitmap);
+
+        if (snap->bird_y < 2U) {
+            row0[FLAP_BIRD_COL] = FLAP_BIRD_DYN;
+        } else {
+            row1[FLAP_BIRD_COL] = FLAP_BIRD_DYN;
+        }
+
+        logic_hud_draw_level(row0, FLAP_WALL, snap->level);
+        logic_hud_draw_money(row1, snap->money);
         break;
+    }
 
     case FLAPPY_STATE_END:
         snprintf(tmp, sizeof(tmp), "PIPE HIT!  LV%02u ", (unsigned)(snap->level % 100U));
         memcpy(row0, tmp, LCD_COLS);
-        app_format_earned_retry(snap->money, row1);
+        logic_format_earned_retry(snap->money, row1);
         break;
     }
 }
+
+const game_ops_t g_flappy_ops = {
+    .menu_title = "8.FLAPPY CAVE",
+    .pack = SYM_PACK_FLAPPY,
+    .enter = flappy_enter,
+    .stop = flappy_stop,
+    .on_input = flappy_on_input,
+    .on_timer = flappy_on_timer,
+    .render = flappy_render,
+};
