@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -32,6 +33,8 @@ static const char *TAG = "GAME_CONSOLE";
 #define MENU_EXIT_HOLD_MS    1000U
 #define IDLE_BACKLIGHT_MS    30000U
 #define IDLE_DEEP_SLEEP_MS   270000U
+#define IDLE_PAUSED_SLEEP_MS 870000U
+#define DEEPSLEEP_WAKE_LOCKOUT_MS 500U
 #define END_LOCKOUT_MS       800U
 #define GAME_WDT_POLL_MS     3000U
 #define NVS_NAMESPACE        "console"
@@ -113,6 +116,7 @@ static TickType_t s_input_accept_after = 0U;
 static TickType_t s_end_lockout_until = 0U;
 static bool s_end_lockout_active = false;
 static bool s_backlight_idle_off = false;
+static bool s_bgm_idle_off = false;
 static bool s_deep_sleep_armed = false;
 
 typedef struct {
@@ -170,6 +174,15 @@ static void save_nvs_load(void)
             }
             if (loaded.difficulty > (uint8_t)GAME_DIFF_HARD) {
                 loaded.difficulty = (uint8_t)GAME_DIFF_NORMAL;
+            }
+            if (loaded.shields > 3U) {
+                loaded.shields = 3U;
+            }
+            if (loaded.extra_lives > 3U) {
+                loaded.extra_lives = 3U;
+            }
+            if (loaded.skin_id > 1U) {
+                loaded.skin_id = 1U;
             }
             g_app.save = loaded;
             ESP_LOGI(TAG, "Loaded save blob (wallet=$%lu)",
@@ -670,9 +683,16 @@ static void refresh_idle_timer(void)
     }
 }
 
+static bool any_button_pressed(void)
+{
+    return (gpio_get_level(k_btn_gpios[0]) == 0 ||
+            gpio_get_level(k_btn_gpios[1]) == 0 ||
+            gpio_get_level(k_btn_gpios[2]) == 0);
+}
+
 static void enter_deep_sleep_now(void)
 {
-    ESP_LOGI(TAG, "Entering deep sleep after 5m idle...");
+    ESP_LOGI(TAG, "Entering deep sleep after idle...");
     storage_flush_sync();
 
     lcd_frame_t off_frame;
@@ -686,21 +706,27 @@ static void enter_deep_sleep_now(void)
     (void)xQueueOverwrite(s_frame_queue, &off_frame);
     (void)xSemaphoreTake(s_lcd_sleep_ack_sem, pdMS_TO_TICKS(500));
 
-    /* Wait for all buttons to be released before arming low-level wake */
-    while (gpio_get_level(k_btn_gpios[0]) == 0 ||
-           gpio_get_level(k_btn_gpios[1]) == 0 ||
-           gpio_get_level(k_btn_gpios[2]) == 0) {
+    /* Wait up to 10s for buttons to be released before arming low-level wake */
+    for (int n = 0; n < 200 && any_button_pressed(); n++) {
         (void)esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 
     (void)esp_task_wdt_delete(NULL);
 
-    uint64_t wake_mask = (1ULL << CONFIG_GAME_BTN_0_GPIO) |
-                         (1ULL << CONFIG_GAME_BTN_1_GPIO) |
-                         (1ULL << CONFIG_GAME_BTN_2_GPIO);
-    ESP_ERROR_CHECK(esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
-        wake_mask, ESP_GPIO_WAKEUP_GPIO_LOW));
+    uint64_t wake_mask = 0U;
+    for (int i = 0; i < 3; i++) {
+        if (gpio_get_level(k_btn_gpios[i]) != 0) {
+            wake_mask |= (1ULL << k_btn_gpios[i]);
+        }
+    }
+    if (wake_mask != 0U) {
+        ESP_ERROR_CHECK(esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
+            wake_mask, ESP_GPIO_WAKEUP_GPIO_LOW));
+    } else {
+        ESP_LOGW(TAG, "All buttons stuck low; falling back to timer wakeup");
+        ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup(60ULL * 1000000ULL));
+    }
     esp_deep_sleep_start();
 }
 
@@ -720,7 +746,8 @@ static TickType_t calc_remaining_ticks(TimerHandle_t t)
 {
     TickType_t now = xTaskGetTickCount();
     TickType_t exp = xTimerGetExpiryTime(t);
-    return (exp > now) ? (exp - now) : 1U;
+    int32_t diff = (int32_t)(exp - now);
+    return (diff > 0) ? (TickType_t)diff : 1U;
 }
 
 static void pause_active_game(void)
@@ -903,7 +930,11 @@ static void GAME_task(void *pvParameters)
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     s_backlight_idle_off = false;
+    s_bgm_idle_off = false;
     app_mark_screen_enter();
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
+        s_input_accept_after = xTaskGetTickCount() + pdMS_TO_TICKS(DEEPSLEEP_WAKE_LOCKOUT_MS);
+    }
     app_sound_set_muted(g_app.save.sound_enabled == 0U);
     app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U, true);
     refresh_idle_timer();
@@ -927,11 +958,15 @@ static void GAME_task(void *pvParameters)
         if (evt.type == APP_EVT_USER_INPUT) {
             const user_input_msg_t *msg = &evt.payload.user;
 
+            if (s_bgm_idle_off) {
+                s_bgm_idle_off = false;
+                app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U,
+                                       g_app.active_game == GAME_MODE_MENU);
+            }
+
             if (s_backlight_idle_off) {
                 /* First press only wakes backlight and consumes the input */
                 s_backlight_idle_off = false;
-                app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U,
-                                       g_app.active_game == GAME_MODE_MENU);
                 refresh_idle_timer();
                 publish_current_frame();
                 continue;
@@ -1006,13 +1041,14 @@ static void GAME_task(void *pvParameters)
                         s_backlight_idle_off = true;
                         need_render = true;
                     }
-                    app_sound_set_menu_bgm(false, false);
-#if CONFIG_GAME_ENABLE_POWER_SAVE
-                    if (!g_app.paused) {
-                        s_deep_sleep_armed = true;
-                        app_timer_start_oneshot(s_idle_timer, IDLE_DEEP_SLEEP_MS,
-                                                g_app.active_game);
+                    if (!s_bgm_idle_off) {
+                        s_bgm_idle_off = true;
+                        app_sound_set_menu_bgm(false, false);
                     }
+#if CONFIG_GAME_ENABLE_POWER_SAVE
+                    uint32_t sleep_ms = g_app.paused ? IDLE_PAUSED_SLEEP_MS : IDLE_DEEP_SLEEP_MS;
+                    s_deep_sleep_armed = true;
+                    app_timer_start_oneshot(s_idle_timer, sleep_ms, g_app.active_game);
 #endif
                 } else {
 #if CONFIG_GAME_ENABLE_POWER_SAVE

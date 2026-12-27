@@ -125,12 +125,18 @@ static void flappy_on_timer(timer_evt_type_t evt)
         return;
     }
 
+    sfx_id_t sfx = SFX_NONE;
+
     g->grav_div++;
     if (g->grav_div >= 2U) {
         g->grav_div = 0U;
         if (g->bird_y < 3U) {
             g->bird_y++;
         }
+    }
+
+    if (flappy_check_bird_cell(g, &sfx)) {
+        return;
     }
 
     bool had_pipe_at_bird = false;
@@ -163,7 +169,6 @@ static void flappy_on_timer(timer_evt_type_t evt)
         g->pipe_cd = 3U;
     }
 
-    sfx_id_t sfx = SFX_NONE;
     if (flappy_check_bird_cell(g, &sfx)) {
         return;
     }

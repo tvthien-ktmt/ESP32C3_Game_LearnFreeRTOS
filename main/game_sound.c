@@ -41,6 +41,7 @@ static atomic_uint s_playing_prio = 0U;
 
 #if CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t s_pm_lock = NULL;
+static bool s_lock_held = false;
 #endif
 
 static uint8_t sfx_priority(sfx_id_t sfx)
@@ -70,8 +71,10 @@ static void buzzer_set_tone(uint16_t freq_hz, uint32_t duty)
     }
     if (freq_hz > 0U && duty > 0U) {
 #if CONFIG_PM_ENABLE
-        if (s_pm_lock != NULL) {
-            (void)esp_pm_lock_acquire(s_pm_lock);
+        if (s_pm_lock != NULL && !s_lock_held) {
+            if (esp_pm_lock_acquire(s_pm_lock) == ESP_OK) {
+                s_lock_held = true;
+            }
         }
 #endif
         (void)ledc_set_freq(BUZZER_LEDC_MODE, BUZZER_LEDC_TIMER, freq_hz);
@@ -81,8 +84,9 @@ static void buzzer_set_tone(uint16_t freq_hz, uint32_t duty)
         (void)ledc_set_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL, 0U);
         (void)ledc_update_duty(BUZZER_LEDC_MODE, BUZZER_LEDC_CHANNEL);
 #if CONFIG_PM_ENABLE
-        if (s_pm_lock != NULL) {
+        if (s_pm_lock != NULL && s_lock_held) {
             (void)esp_pm_lock_release(s_pm_lock);
+            s_lock_held = false;
         }
 #endif
     }
