@@ -10,6 +10,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_pm.h"
+#include "esp_rom_sys.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
@@ -1310,6 +1311,22 @@ static void power_management_init(void)
 
 void app_main(void)
 {
+#if CONFIG_GAME_ENABLE_POWER_SAVE
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
+        for (int i = 0; i < 3; i++) {
+            gpio_set_direction(k_btn_gpios[i], GPIO_MODE_INPUT);
+            gpio_set_pull_mode(k_btn_gpios[i], GPIO_PULLUP_ONLY);
+        }
+        esp_rom_delay_us(100);
+        if (gpio_get_level(k_btn_gpios[0]) == 0 &&
+            gpio_get_level(k_btn_gpios[1]) == 0 &&
+            gpio_get_level(k_btn_gpios[2]) == 0) {
+            ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup(60ULL * 1000000ULL));
+            esp_deep_sleep_start();
+        }
+    }
+#endif
+
     ESP_LOGI(TAG, "Booting ESP32-C3 Game Console (Single-Owner RTOS + Power Save)...");
 
     save_nvs_load();

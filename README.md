@@ -71,7 +71,7 @@ Hệ thống máy chơi game cầm tay **9 trò chơi** + **Shop / Settings / St
 
 - **Tắt đèn nền khi rảnh (`30 giây`):** Ở Menu hoặc màn chờ, tự tắt đèn nền LCD; lần bấm phím đầu tiên chỉ bật lại đèn nền và không kích hoạt thao tác ngoài ý muốn.
 - **Light Sleep tự động:** Bật `CONFIG_PM_ENABLE` (`80/10 MHz` DFS) + `CONFIG_FREERTOS_USE_TICKLESS_IDLE` + `gpio_wakeup_enable`. Buzzer giữ lock `ESP_PM_NO_LIGHT_SLEEP` trong lúc phát âm. Có tùy chọn `CONFIG_GAME_ENABLE_POWER_SAVE` trong `menuconfig` để tắt khi debug qua USB-Serial-JTAG.
-- **Deep Sleep (`5 phút` rảnh):** Lưu NVS đồng bộ, tắt đèn nền và màn hình LCD, đợi nhả hết nút, gọi `esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown` cho `GPIO0/1/3` (ESP-IDF v6.0 API) rồi vào `esp_deep_sleep_start()`.
+- **Deep Sleep (`5 phút` rảnh, hoặc `15 phút` khi đang Pause):** Lưu NVS đồng bộ, tắt đèn nền và màn hình LCD, đợi nhả hết nút (tối đa `10 s`), gọi `esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown` cho các nút không bị kẹt trong `GPIO0/1/3` (ESP-IDF v6.0 API) rồi vào `esp_deep_sleep_start()`. Nếu cả 3 nút đều kẹt thấp, máy fallback sang timer wakeup `60 s` và ngủ tiếp ngay đầu `app_main()` nếu nút chưa nhả.
 
 ---
 
