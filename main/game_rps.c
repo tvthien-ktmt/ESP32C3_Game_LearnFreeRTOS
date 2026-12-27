@@ -142,6 +142,7 @@ static void rps_on_input(const user_input_msg_t *msg)
             g->last_reward = RPS_REWARD_PER_LEVEL;
             g->money += RPS_REWARD_PER_LEVEL;
             app_wallet_add(RPS_REWARD_PER_LEVEL);
+            meta_quest_add(QUEST_RPS_WINS, 1U);
             app_record_score(0U, g->level, true);
             app_play_sfx(SFX_LEVEL_UP);
             app_timer_start_oneshot(g_phase_timer, 1500U, GAME_MODE_RPS);

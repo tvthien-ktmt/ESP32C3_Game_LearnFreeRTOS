@@ -78,6 +78,7 @@ static bool rush_check_col0(rush_game_t *g, sfx_id_t *out_sfx)
         uint32_t coin = (g->nitro_ticks > 0U) ? (RUSH_COIN_BASE * 2U) : RUSH_COIN_BASE;
         g->money += coin;
         app_wallet_add(coin);
+        meta_quest_add(QUEST_RUSH_COINS, coin);
         *out_sfx = SFX_COIN;
     }
     return false;
@@ -227,7 +228,7 @@ static void rush_render(lcd_frame_t *frame)
         row0[0] = rush_pack_pair(snap->lanes[0][0], snap->lanes[1][0]);
         row1[0] = rush_pack_pair(snap->lanes[2][0], snap->lanes[3][0]);
 
-        const bool pro = (app_get_skin_id() > 0U);
+        const bool pro = (app_get_skin_for_game(GAME_MODE_RUSH) > 0U);
         const bool is_top_half = ((snap->player_lane & 1U) == 0U);
         const uint8_t *car_glyph = is_top_half
                                        ? (pro ? GLYPH_SKIN_CAR_TOP : GLYPH_SHOOTER_CAR_TOP)

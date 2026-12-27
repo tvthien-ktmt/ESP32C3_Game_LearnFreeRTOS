@@ -53,10 +53,17 @@ static const game_ops_t *const k_screens[MENU_ITEM_COUNT] = {
     &g_dino_ops,    &g_mole_ops,     &g_rush_ops,
     &g_rhythm_ops,  &g_flappy_ops,   &g_slots_ops,
     &g_shop_ops,    &g_settings_ops, &g_stats_ops,
+    &g_ach_ops,     &g_inv_ops,
 };
 
 _Static_assert(sizeof(k_screens) / sizeof(k_screens[0]) == MENU_ITEM_COUNT,
                "Menu table must match MENU_ITEM_COUNT");
+
+#define BOOT_LOGO_MS   2000U
+#define FX_FRAME_MS    140U
+#define FX_TOTAL_STEPS 8U
+#define RTC_RESUME_MAGIC   0xC3A55AA3UL
+#define RTC_RESUME_VERSION 1U
 
 /* --------------------------------------------------------------------------
  * Static RTOS Storage & Handles (Single-Owner GAME_task Architecture)
@@ -72,9 +79,10 @@ TimerHandle_t g_phase_timer = NULL;
 TimerHandle_t g_shooter_bullet_timer = NULL;
 TimerHandle_t g_shooter_wave_timer = NULL;
 TimerHandle_t g_arcade_tick_timer = NULL;
+TimerHandle_t g_fx_timer = NULL;
 static TimerHandle_t s_idle_timer = NULL;
 
-static StaticTimer_t s_timer_bufs[6];
+static StaticTimer_t s_timer_bufs[7];
 
 static StaticQueue_t s_evt_queue_ctrl;
 static uint8_t s_evt_queue_storage[24U * sizeof(app_evt_t)];
@@ -112,13 +120,28 @@ static StackType_t s_storage_task_stack[3072];
 static TaskHandle_t s_storage_task_handle = NULL;
 
 /* Owned exclusively by GAME_task */
-static uint32_t s_timer_tokens[7] = {0};
+static uint32_t s_timer_tokens[8] = {0};
 static TickType_t s_input_accept_after = 0U;
 static TickType_t s_end_lockout_until = 0U;
 static bool s_end_lockout_active = false;
 static bool s_backlight_idle_off = false;
 static bool s_bgm_idle_off = false;
 static bool s_deep_sleep_armed = false;
+static bool s_save_dirty = false;
+
+typedef enum {
+    FX_NONE = 0,
+    FX_BOOT = 1,
+    FX_WIN = 2,
+    FX_LOSE = 3
+} fx_mode_t;
+
+static fx_mode_t s_fx_mode = FX_NONE;
+static uint8_t s_fx_step = 0U;
+static bool s_banner_active = false;
+static char s_banner_r0[LCD_COLS];
+static char s_banner_r1[LCD_COLS];
+static bool s_resume_prompt_active = false;
 
 typedef struct {
     bool input_active;
@@ -136,6 +159,64 @@ typedef struct {
 static paused_timers_t s_paused_timers;
 static atomic_uint s_timer_evt_drop_count = 0U;
 
+/* RTC Resume snapshot persisted across deep sleep */
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t checksum;
+    game_mode_t active_game;
+    paused_timers_t timers;
+    uint8_t game_bytes[sizeof(g_app.game)];
+} rtc_resume_t;
+
+static RTC_DATA_ATTR rtc_resume_t s_rtc_resume;
+
+static uint32_t fnv1a_32(const void *data, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t h = 2166136261UL;
+    for (size_t i = 0U; i < len; i++) {
+        h ^= p[i];
+        h *= 16777619UL;
+    }
+    return h;
+}
+
+static bool rtc_resume_is_valid(void)
+{
+    if (s_rtc_resume.magic != RTC_RESUME_MAGIC ||
+        s_rtc_resume.version != RTC_RESUME_VERSION) {
+        return false;
+    }
+    if (s_rtc_resume.active_game < GAME_MODE_RPS ||
+        s_rtc_resume.active_game > GAME_MODE_SLOTS) {
+        return false;
+    }
+    uint32_t saved_crc = s_rtc_resume.checksum;
+    s_rtc_resume.checksum = 0U;
+    uint32_t calc = fnv1a_32(&s_rtc_resume, sizeof(s_rtc_resume));
+    s_rtc_resume.checksum = saved_crc;
+    return (calc == saved_crc);
+}
+
+static void rtc_resume_save(void)
+{
+    memset(&s_rtc_resume, 0, sizeof(s_rtc_resume));
+    s_rtc_resume.magic = RTC_RESUME_MAGIC;
+    s_rtc_resume.version = RTC_RESUME_VERSION;
+    s_rtc_resume.active_game = g_app.active_game;
+    s_rtc_resume.timers = s_paused_timers;
+    memcpy(s_rtc_resume.game_bytes, &g_app.game, sizeof(g_app.game));
+    s_rtc_resume.checksum = 0U;
+    s_rtc_resume.checksum = fnv1a_32(&s_rtc_resume, sizeof(s_rtc_resume));
+}
+
+static void rtc_resume_clear(void)
+{
+    s_rtc_resume.magic = 0U;
+    s_rtc_resume.checksum = 0U;
+}
+
 /* --------------------------------------------------------------------------
  * Save Blob Defaults & NVS Persistence (Owned by storage_task)
  * -------------------------------------------------------------------------- */
@@ -151,6 +232,27 @@ static void init_default_save(console_save_t *save)
     save->extra_lives = 0U;
     save->shields = 0U;
     save->menu_bgm = 0U;
+    meta_init_defaults(save);
+}
+
+static void clamp_common_save(console_save_t *save)
+{
+    if (save->wallet_money > LOGIC_MAX_WALLET) {
+        save->wallet_money = LOGIC_MAX_WALLET;
+    }
+    if (save->difficulty > (uint8_t)GAME_DIFF_HARD) {
+        save->difficulty = (uint8_t)GAME_DIFF_NORMAL;
+    }
+    if (save->shields > 3U) {
+        save->shields = 3U;
+    }
+    if (save->extra_lives > 3U) {
+        save->extra_lives = 3U;
+    }
+    if (save->skin_id > 1U) {
+        save->skin_id = 1U;
+    }
+    meta_sanitize_save(save);
 }
 
 static void save_nvs_load(void)
@@ -169,25 +271,29 @@ static void save_nvs_load(void)
         console_save_t loaded = g_app.save;
         size_t len = sizeof(loaded);
         if (nvs_get_blob(handle, NVS_KEY_SAVE_BLOB, &loaded, &len) == ESP_OK &&
-            len <= sizeof(loaded) && loaded.version == SAVE_BLOB_VERSION) {
-            if (loaded.wallet_money > LOGIC_MAX_WALLET) {
-                loaded.wallet_money = LOGIC_MAX_WALLET;
+            len >= sizeof(console_save_v1_t) && len <= sizeof(loaded)) {
+            if (loaded.version == SAVE_BLOB_VERSION) {
+                clamp_common_save(&loaded);
+                g_app.save = loaded;
+                ESP_LOGI(TAG, "Loaded save v2 (wallet=$%lu)",
+                         (unsigned long)g_app.save.wallet_money);
+            } else if (loaded.version == 1U) {
+                console_save_t migrated;
+                init_default_save(&migrated);
+                memcpy(&migrated, &loaded, sizeof(console_save_v1_t));
+                migrated.version = SAVE_BLOB_VERSION;
+                if (migrated.skin_id > 0U) {
+                    migrated.skins_owned = SKIN_BIT_ALL;
+                    migrated.skin_dino = 1U;
+                    migrated.skin_car = 1U;
+                    migrated.skin_bird = 1U;
+                }
+                clamp_common_save(&migrated);
+                g_app.save = migrated;
+                s_save_dirty = true;
+                ESP_LOGI(TAG, "Migrated save v1 -> v2 (wallet=$%lu)",
+                         (unsigned long)g_app.save.wallet_money);
             }
-            if (loaded.difficulty > (uint8_t)GAME_DIFF_HARD) {
-                loaded.difficulty = (uint8_t)GAME_DIFF_NORMAL;
-            }
-            if (loaded.shields > 3U) {
-                loaded.shields = 3U;
-            }
-            if (loaded.extra_lives > 3U) {
-                loaded.extra_lives = 3U;
-            }
-            if (loaded.skin_id > 1U) {
-                loaded.skin_id = 1U;
-            }
-            g_app.save = loaded;
-            ESP_LOGI(TAG, "Loaded save blob (wallet=$%lu)",
-                     (unsigned long)g_app.save.wallet_money);
         } else {
             uint32_t legacy_wallet = APP_STARTER_WALLET;
             if (nvs_get_u32(handle, NVS_KEY_LEGACY_WALLET, &legacy_wallet) == ESP_OK) {
@@ -195,6 +301,7 @@ static void save_nvs_load(void)
                     legacy_wallet = LOGIC_MAX_WALLET;
                 }
                 g_app.save.wallet_money = legacy_wallet;
+                s_save_dirty = true;
                 ESP_LOGI(TAG, "Migrated legacy NVS wallet: $%lu",
                          (unsigned long)legacy_wallet);
             }
@@ -274,6 +381,7 @@ static uint32_t timer_slot_for(TimerHandle_t timer)
     if (timer == g_shooter_bullet_timer) return TIMER_EVT_SHOOTER_BULLET;
     if (timer == g_shooter_wave_timer)   return TIMER_EVT_SHOOTER_WAVE;
     if (timer == s_idle_timer)           return TIMER_EVT_IDLE_TIMEOUT;
+    if (timer == g_fx_timer)             return TIMER_EVT_FX_TICK;
     return 0U;
 }
 
@@ -370,12 +478,18 @@ void app_arm_end_lockout(void)
 
 void app_request_save(void)
 {
-    if (s_storage_queue != NULL) {
+    s_save_dirty = true;
+}
+
+void app_flush_save_if_dirty(void)
+{
+    if (s_save_dirty && s_storage_queue != NULL) {
+        s_save_dirty = false;
         (void)xQueueOverwrite(s_storage_queue, &g_app.save);
     }
 }
 
-void app_wallet_add(uint32_t amount)
+void app_wallet_add_raw(uint32_t amount)
 {
     if (amount == 0U) {
         return;
@@ -386,6 +500,14 @@ void app_wallet_add(uint32_t amount)
     }
     g_app.save.wallet_money = next;
     app_request_save();
+}
+
+void app_wallet_add(uint32_t amount)
+{
+    if (g_app.save.coin_double_ready) {
+        amount *= 2U;
+    }
+    app_wallet_add_raw(amount);
 }
 
 bool app_wallet_try_spend(uint32_t amount)
@@ -406,7 +528,22 @@ uint32_t app_wallet_get(void)
 void app_record_game_start(void)
 {
     g_app.save.games_played++;
+    meta_on_game_start(g_app.active_game);
     app_request_save();
+}
+
+void meta_fx_trigger_win(void)
+{
+    s_fx_mode = FX_WIN;
+    s_fx_step = 0U;
+    app_timer_start_periodic(g_fx_timer, FX_FRAME_MS, g_app.active_game);
+}
+
+void meta_fx_trigger_lose(void)
+{
+    s_fx_mode = FX_LOSE;
+    s_fx_step = 0U;
+    app_timer_start_periodic(g_fx_timer, FX_FRAME_MS, g_app.active_game);
 }
 
 void app_record_score(uint8_t game_idx, uint32_t score, bool is_win)
@@ -417,7 +554,14 @@ void app_record_score(uint8_t game_idx, uint32_t score, bool is_win)
     if (is_win) {
         g_app.save.total_wins++;
     }
-    app_request_save();
+    meta_on_game_end(g_app.active_game, score, is_win);
+    if (g_app.active_game >= GAME_MODE_RPS && g_app.active_game <= GAME_MODE_FLAPPY) {
+        if (is_win) {
+            meta_fx_trigger_win();
+        } else {
+            meta_fx_trigger_lose();
+        }
+    }
 }
 
 game_difficulty_t app_get_difficulty(void)
@@ -428,6 +572,32 @@ game_difficulty_t app_get_difficulty(void)
 uint8_t app_get_skin_id(void)
 {
     return g_app.save.skin_id;
+}
+
+uint8_t app_get_skin_for_game(game_mode_t mode)
+{
+    switch (mode) {
+    case GAME_MODE_DINO:
+        return g_app.save.skin_dino;
+    case GAME_MODE_SHOOTER:
+    case GAME_MODE_RUSH:
+        return g_app.save.skin_car;
+    case GAME_MODE_FLAPPY:
+        return g_app.save.skin_bird;
+    case GAME_MODE_MENU:
+    case GAME_MODE_RPS:
+    case GAME_MODE_MEMORY:
+    case GAME_MODE_MOLE:
+    case GAME_MODE_RHYTHM:
+    case GAME_MODE_SLOTS:
+    case GAME_MODE_SHOP:
+    case GAME_MODE_SETTINGS:
+    case GAME_MODE_STATS:
+    case GAME_MODE_ACHIEVEMENTS:
+    case GAME_MODE_INVENTORY:
+    default:
+        return g_app.save.skin_id;
+    }
 }
 
 bool app_try_consume_shield(void)
@@ -455,7 +625,10 @@ void app_reset_save_data(void)
     init_default_save(&g_app.save);
     app_sound_set_muted(false);
     app_sound_set_menu_bgm(false, false);
+    app_sound_set_bgm_track(0U);
+    app_sound_set_sfx_style(0U);
     app_request_save();
+    app_flush_save_if_dirty();
 }
 
 void app_log_rtos_stats(void)
@@ -521,6 +694,11 @@ static void timer_shooter_wave_cb(TimerHandle_t xTimer)
 static void timer_idle_cb(TimerHandle_t xTimer)
 {
     send_timer_evt(xTimer, TIMER_EVT_IDLE_TIMEOUT);
+}
+
+static void timer_fx_cb(TimerHandle_t xTimer)
+{
+    send_timer_evt(xTimer, TIMER_EVT_FX_TICK);
 }
 
 /* --------------------------------------------------------------------------
@@ -669,6 +847,8 @@ static bool is_idle_sleep_eligible(void)
     case GAME_MODE_SHOP:
     case GAME_MODE_SETTINGS:
     case GAME_MODE_STATS:
+    case GAME_MODE_ACHIEVEMENTS:
+    case GAME_MODE_INVENTORY:
     default:
         return true;
     }
@@ -694,7 +874,15 @@ static bool any_button_pressed(void)
 static void enter_deep_sleep_now(void)
 {
     ESP_LOGI(TAG, "Entering deep sleep after idle...");
+    app_flush_save_if_dirty();
     storage_flush_sync();
+
+    if (g_app.paused && g_app.active_game >= GAME_MODE_RPS &&
+        g_app.active_game <= GAME_MODE_SLOTS) {
+        rtc_resume_save();
+    } else {
+        rtc_resume_clear();
+    }
 
     lcd_frame_t off_frame;
     memset(&off_frame, 0, sizeof(off_frame));
@@ -824,9 +1012,13 @@ void app_enter_menu(void)
         }
     }
     stop_all_game_timers();
+    app_timer_stop_checked(g_fx_timer);
+    s_fx_mode = FX_NONE;
+    s_banner_active = false;
     g_app.active_game = GAME_MODE_MENU;
     g_app.paused = false;
     app_mark_screen_enter();
+    app_flush_save_if_dirty();
     app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U, true);
     ESP_LOGI(TAG, "Returned to Menu");
 }
@@ -834,10 +1026,16 @@ void app_enter_menu(void)
 static void launch_selected_screen(uint8_t cursor)
 {
     stop_all_game_timers();
+    app_timer_stop_checked(g_fx_timer);
+    s_fx_mode = FX_NONE;
+    s_banner_active = false;
     uint8_t idx = (uint8_t)(cursor % MENU_ITEM_COUNT);
     g_app.active_game = (game_mode_t)(GAME_MODE_RPS + idx);
     g_app.paused = false;
     app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U, false);
+    if (g_app.active_game <= GAME_MODE_SLOTS) {
+        app_play_sfx(SFX_GAME_START);
+    }
     k_screens[idx]->enter();
     ESP_LOGI(TAG, "Launched %s", k_screens[idx]->menu_title);
 }
@@ -862,6 +1060,7 @@ static void menu_render(lcd_frame_t *frame)
     uint8_t idx = (uint8_t)(g_app.menu_cursor % MENU_ITEM_COUNT);
     uint32_t wallet = g_app.save.wallet_money;
     char tmp[24];
+    char qbuf[12];
 
     memset(frame->row, SYM_EMPTY, sizeof(frame->row));
     frame->row[0][0] = MENU_SYM_CURSOR;
@@ -871,13 +1070,9 @@ static void menu_render(lcd_frame_t *frame)
     }
     memcpy(&frame->row[0][1], k_screens[idx]->menu_title, len0);
 
-    if (wallet < 10000U) {
-        snprintf(tmp, sizeof(tmp), "WAL:$%-4lu  %2u/%u", (unsigned long)wallet,
-                 (unsigned)(idx + 1U), (unsigned)MENU_ITEM_COUNT);
-    } else {
-        snprintf(tmp, sizeof(tmp), "WAL:$%-5lu %2u/%u", (unsigned long)wallet,
-                 (unsigned)(idx + 1U), (unsigned)MENU_ITEM_COUNT);
-    }
+    meta_quest_format_short(qbuf);
+    snprintf(tmp, sizeof(tmp), "%-11.11s$%-4lu", qbuf,
+             (unsigned long)(wallet % 10000U));
     memcpy(frame->row[1], tmp, LCD_COLS);
 }
 
@@ -893,16 +1088,77 @@ static void pause_render(lcd_frame_t *frame)
     memcpy(frame->row[1], "0:CONT    2:MENU", LCD_COLS);
 }
 
+static void fx_render_overlay(lcd_frame_t *frame)
+{
+    memset(frame->row, SYM_EMPTY, sizeof(frame->row));
+    frame->pack = SYM_PACK_MENU;
+
+    if (s_fx_mode == FX_BOOT) {
+        memcpy(frame->row[0], " * ESP32 GAME * ", LCD_COLS);
+        memcpy(frame->row[1], "  CONSOLE v2.0  ", LCD_COLS);
+    } else if (s_fx_mode == FX_WIN) {
+        static const char *const k_fw0[4] = {
+            "  *   WIN!   *  ",
+            " *  * WIN! *  * ",
+            "* *   WIN!   * *",
+            "  *  *WIN!*  *  ",
+        };
+        static const char *const k_fw1[4] = {
+            "   *    *   *   ",
+            " *    *   *   * ",
+            "  *  *     * *  ",
+            "*   *   *    *  ",
+        };
+        memcpy(frame->row[0], k_fw0[s_fx_step & 3U], LCD_COLS);
+        memcpy(frame->row[1], k_fw1[s_fx_step & 3U], LCD_COLS);
+    } else if (s_fx_mode == FX_LOSE) {
+        const char *msg = "GAME OVER";
+        uint8_t shift = (s_fx_step < 4U) ? (uint8_t)(4U - s_fx_step) : 0U;
+        uint8_t col = (uint8_t)(3U + shift);
+        size_t len = strlen(msg);
+        if (col + len > LCD_COLS) {
+            len = LCD_COLS - col;
+        }
+        memcpy(&frame->row[0][col], msg, len);
+        memcpy(frame->row[1], "  TRY AGAIN...  ", LCD_COLS);
+    }
+}
+
+static void resume_prompt_render(lcd_frame_t *frame)
+{
+    char tmp[24];
+    memset(frame->row, SYM_EMPTY, sizeof(frame->row));
+    frame->pack = SYM_PACK_MENU;
+    uint8_t idx = (uint8_t)(s_rtc_resume.active_game - 1U);
+    const char *title = (idx < MENU_ITEM_COUNT) ? k_screens[idx]->menu_title : "GAME";
+    snprintf(tmp, sizeof(tmp), "CONT %-10.10s?", title);
+    size_t l = strlen(tmp);
+    if (l > LCD_COLS) l = LCD_COLS;
+    memcpy(frame->row[0], tmp, l);
+    memcpy(frame->row[1], "0:YES       2:NO", LCD_COLS);
+}
+
 static void publish_current_frame(void)
 {
     lcd_frame_t frame;
     memset(&frame, 0, sizeof(frame));
-    frame.skin_id = g_app.save.skin_id;
+    frame.skin_id = app_get_skin_for_game(g_app.active_game);
     frame.backlight_on = (g_app.save.backlight_enabled != 0U) && !s_backlight_idle_off;
     frame.display_on = true;
     frame.prepare_deep_sleep = false;
 
-    if (g_app.active_game == GAME_MODE_MENU) {
+    if (s_fx_mode != FX_NONE) {
+        fx_render_overlay(&frame);
+    } else if (s_resume_prompt_active) {
+        resume_prompt_render(&frame);
+    } else if (s_banner_active) {
+        frame.pack = SYM_PACK_MENU;
+        memcpy(frame.row[0], s_banner_r0, LCD_COLS);
+        memcpy(frame.row[1], s_banner_r1, LCD_COLS);
+    } else if (meta_has_pending_name_entry()) {
+        frame.pack = SYM_PACK_MENU;
+        meta_name_entry_render(&frame);
+    } else if (g_app.active_game == GAME_MODE_MENU) {
         frame.pack = SYM_PACK_MENU;
         menu_render(&frame);
     } else if (g_app.paused) {
@@ -933,10 +1189,21 @@ static void GAME_task(void *pvParameters)
     s_backlight_idle_off = false;
     s_bgm_idle_off = false;
     app_mark_screen_enter();
-    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
+    bool woke_from_deep_sleep = (esp_reset_reason() == ESP_RST_DEEPSLEEP);
+    if (woke_from_deep_sleep) {
         s_input_accept_after = xTaskGetTickCount() + pdMS_TO_TICKS(DEEPSLEEP_WAKE_LOCKOUT_MS);
+        if (rtc_resume_is_valid()) {
+            s_resume_prompt_active = true;
+        }
+    } else {
+        rtc_resume_clear();
+        s_fx_mode = FX_BOOT;
+        s_fx_step = 0U;
+        app_timer_start_oneshot(g_fx_timer, BOOT_LOGO_MS, GAME_MODE_MENU);
     }
     app_sound_set_muted(g_app.save.sound_enabled == 0U);
+    app_sound_set_bgm_track(g_app.save.bgm_track);
+    app_sound_set_sfx_style(g_app.save.sfx_style);
     app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U, true);
     refresh_idle_timer();
     publish_current_frame();
@@ -968,6 +1235,54 @@ static void GAME_task(void *pvParameters)
             if (s_backlight_idle_off) {
                 /* First press only wakes backlight and consumes the input */
                 s_backlight_idle_off = false;
+                refresh_idle_timer();
+                publish_current_frame();
+                continue;
+            }
+
+            if (s_fx_mode != FX_NONE) {
+                app_timer_stop_checked(g_fx_timer);
+                s_fx_mode = FX_NONE;
+                if (meta_pop_banner(s_banner_r0, s_banner_r1)) {
+                    s_banner_active = true;
+                }
+                refresh_idle_timer();
+                publish_current_frame();
+                continue;
+            }
+
+            if (s_resume_prompt_active) {
+                if (msg->action == BTN_ACT_0) {
+                    g_app.active_game = s_rtc_resume.active_game;
+                    memcpy(&g_app.game, s_rtc_resume.game_bytes, sizeof(g_app.game));
+                    s_paused_timers = s_rtc_resume.timers;
+                    g_app.paused = true;
+                    s_resume_prompt_active = false;
+                    rtc_resume_clear();
+                    app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U, false);
+                    app_play_sfx(SFX_COIN);
+                } else if (msg->action == BTN_ACT_2) {
+                    s_resume_prompt_active = false;
+                    rtc_resume_clear();
+                    app_play_sfx(SFX_CLICK);
+                }
+                refresh_idle_timer();
+                publish_current_frame();
+                continue;
+            }
+
+            if (s_banner_active) {
+                if (!meta_pop_banner(s_banner_r0, s_banner_r1)) {
+                    s_banner_active = false;
+                }
+                app_play_sfx(SFX_CLICK);
+                refresh_idle_timer();
+                publish_current_frame();
+                continue;
+            }
+
+            if (meta_has_pending_name_entry()) {
+                meta_name_entry_input(msg);
                 refresh_idle_timer();
                 publish_current_frame();
                 continue;
@@ -1029,7 +1344,28 @@ static void GAME_task(void *pvParameters)
         } else if (evt.type == APP_EVT_TIMER) {
             const timer_evt_t *te = &evt.payload.timer;
             uint32_t slot = (uint32_t)te->type;
-            if (slot >= 7U || te->token == 0U || te->token != s_timer_tokens[slot]) {
+            if (slot >= 8U || te->token == 0U || te->token != s_timer_tokens[slot]) {
+                continue;
+            }
+
+            if (te->type == TIMER_EVT_FX_TICK) {
+                if (s_fx_mode == FX_BOOT) {
+                    s_fx_mode = FX_NONE;
+                    need_render = true;
+                } else if (s_fx_mode == FX_WIN || s_fx_mode == FX_LOSE) {
+                    s_fx_step++;
+                    if (s_fx_step >= FX_TOTAL_STEPS) {
+                        app_timer_stop_checked(g_fx_timer);
+                        s_fx_mode = FX_NONE;
+                        if (meta_pop_banner(s_banner_r0, s_banner_r1)) {
+                            s_banner_active = true;
+                        }
+                    }
+                    need_render = true;
+                }
+                if (need_render) {
+                    publish_current_frame();
+                }
                 continue;
             }
 
@@ -1369,6 +1705,9 @@ void app_main(void)
     s_idle_timer = xTimerCreateStatic(
         "t_idle", pdMS_TO_TICKS(IDLE_BACKLIGHT_MS), pdFALSE, NULL,
         timer_idle_cb, &s_timer_bufs[5]);
+    g_fx_timer = xTimerCreateStatic(
+        "t_fx", pdMS_TO_TICKS(FX_FRAME_MS), pdFALSE, NULL,
+        timer_fx_cb, &s_timer_bufs[6]);
 
     configASSERT(g_input_timeout_timer != NULL);
     configASSERT(g_phase_timer != NULL);
@@ -1376,6 +1715,7 @@ void app_main(void)
     configASSERT(g_shooter_wave_timer != NULL);
     configASSERT(g_arcade_tick_timer != NULL);
     configASSERT(s_idle_timer != NULL);
+    configASSERT(g_fx_timer != NULL);
 
     s_lcd_task_handle = xTaskCreateStatic(
         LCD_task, "LCD_task",

@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS "main.c"
+         "app_meta.c"
          "app_screens.c"
          "game_sound.c"
          "game_rps.c"

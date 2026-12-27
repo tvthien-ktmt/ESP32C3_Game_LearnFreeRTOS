@@ -107,6 +107,8 @@ static void rhythm_on_input(const user_input_msg_t *msg)
             g->combo++;
         }
         g->beats_done++;
+        meta_on_stat_progress(ACH_RHYTHM_30, g->combo);
+        meta_quest_add(QUEST_RHYTHM_BEATS, 1U);
         if (kind == 2U) {
             uint32_t coin = RHY_COIN_BASE * rhythm_combo_mult(g->combo);
             g->money += coin;

@@ -37,6 +37,8 @@ static bool s_buzzer_ready = false;
 static atomic_bool s_sound_muted = false;
 static atomic_bool s_bgm_enabled = false;
 static atomic_bool s_in_menu = true;
+static atomic_uint s_bgm_track = 0U;
+static atomic_uint s_sfx_style = 0U;
 static atomic_uint s_playing_prio = 0U;
 
 #if CONFIG_PM_ENABLE
@@ -48,9 +50,11 @@ static uint8_t sfx_priority(sfx_id_t sfx)
 {
     switch (sfx) {
     case SFX_GAME_OVER:
+    case SFX_ACHIEVEMENT:
         return 3U;
     case SFX_WIN:
     case SFX_LEVEL_UP:
+    case SFX_GAME_START:
         return 2U;
     case SFX_COIN:
     case SFX_HIT:
@@ -107,12 +111,19 @@ static bool play_tone_interruptible(uint16_t freq_hz, uint16_t dur_ms, uint32_t 
 
 static bool play_sequence(const tone_note_t *notes, size_t count, uint32_t duty, sfx_id_t *next_sfx)
 {
+    uint32_t style = atomic_load(&s_sfx_style);
     for (size_t i = 0; i < count; i++) {
         if (atomic_load(&s_sound_muted)) {
             buzzer_set_tone(0U, 0U);
             return false;
         }
-        if (play_tone_interruptible(notes[i].freq_hz, notes[i].dur_ms, duty, next_sfx)) {
+        uint16_t freq = notes[i].freq_hz;
+        uint16_t dur = notes[i].dur_ms;
+        if (style == 1U && freq > 0U) {
+            freq = (uint16_t)((freq * 5U) / 4U); /* Brighter arcade pack */
+            dur = (dur > 25U) ? (uint16_t)((dur * 4U) / 5U) : dur;
+        }
+        if (play_tone_interruptible(freq, dur, duty, next_sfx)) {
             return true;
         }
     }
@@ -125,24 +136,47 @@ static void sound_task(void *pvParameters)
     sfx_id_t sfx = SFX_NONE;
     size_t bgm_idx = 0U;
 
-    static const tone_note_t k_click[]     = {{1200, 18}};
-    static const tone_note_t k_jump[]      = {{520, 35}, {880, 45}};
-    static const tone_note_t k_shoot[]     = {{1500, 20}, {900, 25}};
-    static const tone_note_t k_coin[]      = {{988, 45}, {1319, 85}};
-    static const tone_note_t k_hit[]       = {{784, 30}, {1047, 45}};
-    static const tone_note_t k_level_up[]  = {{523, 55}, {659, 55}, {784, 55}, {1047, 110}};
-    static const tone_note_t k_win[]       = {{659, 60}, {784, 60}, {988, 60}, {1319, 140}};
-    static const tone_note_t k_game_over[] = {{494, 90}, {440, 90}, {392, 90}, {294, 220}};
-    static const tone_note_t k_menu_bgm[]  = {
+    static const tone_note_t k_click[]       = {{1200, 18}};
+    static const tone_note_t k_jump[]        = {{520, 35}, {880, 45}};
+    static const tone_note_t k_shoot[]       = {{1500, 20}, {900, 25}};
+    static const tone_note_t k_coin[]        = {{988, 45}, {1319, 85}};
+    static const tone_note_t k_hit[]         = {{784, 30}, {1047, 45}};
+    static const tone_note_t k_level_up[]    = {{523, 55}, {659, 55}, {784, 55}, {1047, 110}};
+    static const tone_note_t k_win[]         = {{659, 60}, {784, 60}, {988, 60}, {1319, 140}};
+    static const tone_note_t k_game_over[]   = {{494, 90}, {440, 90}, {392, 90}, {294, 220}};
+    static const tone_note_t k_game_start[]  = {{523, 45}, {659, 45}, {784, 70}};
+    static const tone_note_t k_achievement[] = {{659, 60}, {988, 60}, {1175, 60}, {1568, 160}};
+
+    static const tone_note_t k_menu_bgm_0[] = {
         {523, 140}, {0, 40}, {659, 140}, {0, 40}, {784, 140}, {0, 40}, {659, 140}, {0, 180},
         {587, 140}, {0, 40}, {698, 140}, {0, 40}, {880, 140}, {0, 40}, {784, 180}, {0, 280},
+    };
+    static const tone_note_t k_menu_bgm_1[] = {
+        {659, 110}, {0, 30}, {784, 110}, {0, 30}, {988, 110}, {0, 30}, {1047, 140}, {0, 90},
+        {988, 110}, {0, 30}, {784, 110}, {0, 30}, {659, 140}, {0, 180},
+    };
+    static const tone_note_t k_menu_bgm_2[] = {
+        {392, 220}, {0, 60}, {440, 220}, {0, 60}, {523, 220}, {0, 60}, {494, 260}, {0, 300},
     };
 
     for (;;) {
         bool has_sfx = false;
         if (atomic_load(&s_bgm_enabled) && atomic_load(&s_in_menu) && !atomic_load(&s_sound_muted)) {
-            const tone_note_t *n = &k_menu_bgm[bgm_idx];
-            bgm_idx = (bgm_idx + 1U) % (sizeof(k_menu_bgm) / sizeof(k_menu_bgm[0]));
+            uint32_t track = atomic_load(&s_bgm_track) % 3U;
+            const tone_note_t *bgm = k_menu_bgm_0;
+            size_t bgm_len = sizeof(k_menu_bgm_0) / sizeof(k_menu_bgm_0[0]);
+            if (track == 1U) {
+                bgm = k_menu_bgm_1;
+                bgm_len = sizeof(k_menu_bgm_1) / sizeof(k_menu_bgm_1[0]);
+            } else if (track == 2U) {
+                bgm = k_menu_bgm_2;
+                bgm_len = sizeof(k_menu_bgm_2) / sizeof(k_menu_bgm_2[0]);
+            }
+            if (bgm_idx >= bgm_len) {
+                bgm_idx = 0U;
+            }
+            const tone_note_t *n = &bgm[bgm_idx];
+            bgm_idx = (bgm_idx + 1U) % bgm_len;
             has_sfx = play_tone_interruptible(n->freq_hz, n->dur_ms, BUZZER_DUTY_BGM, &sfx);
         } else {
             bgm_idx = 0U;
@@ -188,6 +222,14 @@ static void sound_task(void *pvParameters)
                 break;
             case SFX_GAME_OVER:
                 has_sfx = play_sequence(k_game_over, sizeof(k_game_over) / sizeof(k_game_over[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_GAME_START:
+                has_sfx = play_sequence(k_game_start, sizeof(k_game_start) / sizeof(k_game_start[0]),
+                                        BUZZER_DUTY_ON, &next_sfx);
+                break;
+            case SFX_ACHIEVEMENT:
+                has_sfx = play_sequence(k_achievement, sizeof(k_achievement) / sizeof(k_achievement[0]),
                                         BUZZER_DUTY_ON, &next_sfx);
                 break;
             case SFX_NONE:
@@ -270,6 +312,16 @@ void app_sound_set_menu_bgm(bool enabled, bool in_menu)
         sfx_id_t wake = SFX_NONE;
         (void)xQueueSend(s_sfx_queue, &wake, 0);
     }
+}
+
+void app_sound_set_bgm_track(uint8_t track)
+{
+    atomic_store(&s_bgm_track, track % 3U);
+}
+
+void app_sound_set_sfx_style(uint8_t style)
+{
+    atomic_store(&s_sfx_style, style % 2U);
 }
 
 void app_play_sfx(sfx_id_t sfx)

@@ -103,6 +103,7 @@ static void mole_on_input(const user_input_msg_t *msg)
         g->holes[hole_idx] = MOLE_CELL_HIT;
         g->hole_ttl[hole_idx] = 2U;
         g->hits++;
+        meta_quest_add(QUEST_MOLE_HITS, 1U);
         app_play_sfx(SFX_HIT);
     } else if (cell == MOLE_CELL_GOLD) {
         g->holes[hole_idx] = MOLE_CELL_HIT;
@@ -110,6 +111,7 @@ static void mole_on_input(const user_input_msg_t *msg)
         g->hits++;
         g->money += MOLE_GOLD_REWARD;
         app_wallet_add(MOLE_GOLD_REWARD);
+        meta_quest_add(QUEST_MOLE_HITS, 1U);
         app_play_sfx(SFX_COIN);
     } else if (cell == MOLE_CELL_BOMB) {
         if (app_try_consume_shield()) {

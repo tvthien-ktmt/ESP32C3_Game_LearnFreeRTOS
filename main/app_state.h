@@ -31,6 +31,8 @@ typedef struct {
         shop_state_t shop;
         settings_state_t settings;
         stats_state_t stats;
+        ach_state_t ach;
+        inv_state_t inv;
     } game;
 } app_state_t;
 
@@ -41,5 +43,6 @@ extern TimerHandle_t g_phase_timer;
 extern TimerHandle_t g_shooter_bullet_timer;
 extern TimerHandle_t g_shooter_wave_timer;
 extern TimerHandle_t g_arcade_tick_timer;
+extern TimerHandle_t g_fx_timer;
 
 #endif // APP_STATE_H

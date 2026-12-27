@@ -152,6 +152,7 @@ static void memory_on_input(const user_input_msg_t *msg)
         if (g->level >= MEM_MAX_LEVEL) {
             reward += MEM_ALL_CLEAR_BONUS;
             g->state = MEM_STATE_ALL_CLEAR;
+            meta_on_stat_progress(ACH_MEMORY_CLEAR, 1U);
             app_arm_end_lockout();
             app_play_sfx(SFX_WIN);
         } else {
@@ -162,6 +163,7 @@ static void memory_on_input(const user_input_msg_t *msg)
         g->last_reward = reward;
         g->money += reward;
         app_wallet_add(reward);
+        meta_quest_add(QUEST_MEMORY_LEVELS, 1U);
         app_record_score(1U, g->level, true);
     } else {
         app_play_sfx(SFX_HIT);

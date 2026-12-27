@@ -32,6 +32,9 @@ static void slots_evaluate(slots_game_t *g)
     } else {
         g->last_net = -(int32_t)g->current_bet;
     }
+    if (code == SLOTS_RES_JACKPOT) {
+        meta_on_stat_progress(ACH_SLOTS_777, 1U);
+    }
     g->state = SLOTS_STATE_RESULT;
     app_record_score(8U, payout, payout > g->current_bet);
     app_arm_end_lockout();

@@ -96,6 +96,8 @@ static void dino_on_timer(timer_evt_type_t evt)
     sfx_id_t sfx = SFX_NONE;
     g->step_frame ^= 1U;
     g->distance++;
+    meta_on_stat_progress(ACH_DINO_500, g->distance);
+    meta_quest_add(QUEST_DINO_STEPS, 1U);
 
     for (int i = 0; i < DINO_TRACK_COLS - 1; i++) {
         g->sky_obs[i] = g->sky_obs[i + 1];

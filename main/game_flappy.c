@@ -175,6 +175,8 @@ static void flappy_on_timer(timer_evt_type_t evt)
 
     if (had_pipe_at_bird) {
         g->pipes_passed++;
+        meta_on_stat_progress(ACH_FLAPPY_10, g->pipes_passed);
+        meta_quest_add(QUEST_FLAPPY_PIPES, 1U);
         uint32_t earned = FLAP_PIPE_REWARD;
         uint32_t nl = 1U + (g->pipes_passed / FLAP_PIPES_PER_LEVEL);
         if (nl > g->level) {
@@ -224,7 +226,7 @@ static void flappy_render(lcd_frame_t *frame)
             row1[c] = flappy_pack_cell(snap->cols[2][c], snap->cols[3][c]);
         }
 
-        const bool pro = (app_get_skin_id() > 0U);
+        const bool pro = (app_get_skin_for_game(GAME_MODE_FLAPPY) > 0U);
         const bool is_top_half = ((snap->bird_y & 1U) == 0U);
         const uint8_t *bird_glyph = is_top_half
                                         ? (pro ? GLYPH_SKIN_BIRD_TOP : GLYPH_FLAP_BIRD_TOP)
