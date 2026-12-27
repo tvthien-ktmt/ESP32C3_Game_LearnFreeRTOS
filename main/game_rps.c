@@ -154,7 +154,8 @@ static void rps_on_input(const user_input_msg_t *msg)
         }
     } else {
         app_play_sfx((outcome == RPS_OUTCOME_WIN) ? SFX_HIT : SFX_CLICK);
-        app_timer_reset_oneshot(g_input_timeout_timer, GAME_MODE_RPS);
+        app_timer_start_oneshot(g_input_timeout_timer,
+                                g->turn_timeout_sec * 1000U, GAME_MODE_RPS);
     }
 }
 

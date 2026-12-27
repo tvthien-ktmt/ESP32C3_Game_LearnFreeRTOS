@@ -28,6 +28,7 @@ static const char *TAG = "GAME_CONSOLE";
 
 #define SCAN_MS              5U
 #define STABLE_COUNT         4U
+#define COMBO_WINDOW_MS      50U
 #define MENU_EXIT_HOLD_MS    1000U
 #define IDLE_BACKLIGHT_MS    30000U
 #define IDLE_DEEP_SLEEP_MS   270000U
@@ -160,10 +161,10 @@ static void save_nvs_load(void)
 
     nvs_handle_t handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
-        size_t len = sizeof(console_save_t);
-        console_save_t loaded;
+        console_save_t loaded = g_app.save;
+        size_t len = sizeof(loaded);
         if (nvs_get_blob(handle, NVS_KEY_SAVE_BLOB, &loaded, &len) == ESP_OK &&
-            len == sizeof(console_save_t) && loaded.version == SAVE_BLOB_VERSION) {
+            len <= sizeof(loaded) && loaded.version == SAVE_BLOB_VERSION) {
             if (loaded.wallet_money > LOGIC_MAX_WALLET) {
                 loaded.wallet_money = LOGIC_MAX_WALLET;
             }
@@ -199,6 +200,10 @@ static void write_save_to_nvs(const console_save_t *cur, console_save_t *last_sa
     if (err == ESP_OK) {
         err = nvs_set_blob(handle, NVS_KEY_SAVE_BLOB, cur, sizeof(*cur));
         if (err == ESP_OK) {
+            esp_err_t erase_err = nvs_erase_key(handle, NVS_KEY_LEGACY_WALLET);
+            if (erase_err != ESP_OK && erase_err != ESP_ERR_NVS_NOT_FOUND) {
+                ESP_LOGW(TAG, "Legacy wallet erase failed: %s", esp_err_to_name(erase_err));
+            }
             err = nvs_commit(handle);
         }
         nvs_close(handle);
@@ -219,7 +224,7 @@ static void storage_task(void *pvParameters)
     console_save_t pending = g_app.save;
 
     for (;;) {
-        if (xQueueReceive(s_storage_queue, &pending, pdMS_TO_TICKS(1000)) == pdPASS) {
+        if (xQueueReceive(s_storage_queue, &pending, portMAX_DELAY) == pdPASS) {
             /* Debounce rapid coin pickups unless immediate flush is requested */
             if (xSemaphoreTake(s_storage_flush_req_sem, pdMS_TO_TICKS(500)) == pdTRUE) {
                 (void)xQueueReceive(s_storage_queue, &pending, 0);
@@ -229,10 +234,6 @@ static void storage_task(void *pvParameters)
                 (void)xQueueReceive(s_storage_queue, &pending, 0);
                 write_save_to_nvs(&pending, &last_saved);
             }
-        } else if (xSemaphoreTake(s_storage_flush_req_sem, 0) == pdTRUE) {
-            (void)xQueueReceive(s_storage_queue, &pending, 0);
-            write_save_to_nvs(&pending, &last_saved);
-            (void)xSemaphoreGive(s_storage_flush_done_sem);
         }
     }
 }
@@ -316,21 +317,6 @@ static void start_timer_with_mode(TimerHandle_t timer, uint32_t period_ms,
 void app_timer_start_oneshot(TimerHandle_t timer, uint32_t period_ms, game_mode_t mode)
 {
     start_timer_with_mode(timer, period_ms, mode, pdFALSE);
-}
-
-void app_timer_reset_oneshot(TimerHandle_t timer, game_mode_t mode)
-{
-    if (timer == NULL) {
-        return;
-    }
-    if (xTimerStop(timer, 0) != pdPASS) {
-        ESP_LOGW(TAG, "xTimerStop before reset failed for %s", pcTimerGetName(timer));
-    }
-    uint32_t packed = bump_timer_token(timer, mode);
-    vTimerSetTimerID(timer, (void *)(uintptr_t)packed);
-    if (xTimerReset(timer, 0) != pdPASS) {
-        ESP_LOGW(TAG, "xTimerReset failed for %s", pcTimerGetName(timer));
-    }
 }
 
 void app_timer_start_periodic(TimerHandle_t timer, uint32_t period_ms, game_mode_t mode)
@@ -568,6 +554,8 @@ static void button_task(void *pvParameters)
     uint8_t cnt[3] = {0};
     uint8_t stable = 0U;
     uint32_t combo_ms = 0U;
+    bool pending[2] = {false, false};
+    uint32_t pend_ms[2] = {0U, 0U};
     bool pause_sent = false;
     bool exit_sent = false;
 
@@ -584,12 +572,19 @@ static void button_task(void *pvParameters)
                     stable ^= (uint8_t)(1U << i);
                     cnt[i] = 0U;
                     if (raw) {
-                        post_button_action((btn_action_t)i);
+                        if (i < 2) {
+                            pending[i] = true;
+                            pend_ms[i] = 0U;
+                        } else {
+                            post_button_action(BTN_ACT_2);
+                        }
                     }
                 }
             }
 
             if ((stable & 0x03U) == 0x03U) {
+                pending[0] = false;
+                pending[1] = false;
                 if (!pause_sent) {
                     post_button_action(BTN_ACT_PAUSE);
                     pause_sent = true;
@@ -600,13 +595,25 @@ static void button_task(void *pvParameters)
                     exit_sent = true;
                 }
             } else {
+                for (int i = 0; i < 2; i++) {
+                    if (!pending[i]) {
+                        continue;
+                    }
+                    pend_ms[i] += SCAN_MS;
+                    bool held = ((stable >> i) & 1U) != 0U;
+                    if (!held || pend_ms[i] >= COMBO_WINDOW_MS) {
+                        post_button_action((btn_action_t)i);
+                        pending[i] = false;
+                    }
+                }
                 combo_ms = 0U;
                 pause_sent = false;
                 exit_sent = false;
             }
 
             vTaskDelay(pdMS_TO_TICKS(SCAN_MS));
-        } while (stable != 0U || cnt[0] != 0U || cnt[1] != 0U || cnt[2] != 0U);
+        } while (stable != 0U || cnt[0] != 0U || cnt[1] != 0U || cnt[2] != 0U ||
+                 pending[0] || pending[1]);
 
         for (int i = 0; i < 3; i++) {
             gpio_intr_enable(k_btn_gpios[i]);
@@ -923,6 +930,8 @@ static void GAME_task(void *pvParameters)
             if (s_backlight_idle_off) {
                 /* First press only wakes backlight and consumes the input */
                 s_backlight_idle_off = false;
+                app_sound_set_menu_bgm(g_app.save.menu_bgm != 0U,
+                                       g_app.active_game == GAME_MODE_MENU);
                 refresh_idle_timer();
                 publish_current_frame();
                 continue;
@@ -997,10 +1006,13 @@ static void GAME_task(void *pvParameters)
                         s_backlight_idle_off = true;
                         need_render = true;
                     }
+                    app_sound_set_menu_bgm(false, false);
 #if CONFIG_GAME_ENABLE_POWER_SAVE
-                    s_deep_sleep_armed = true;
-                    app_timer_start_oneshot(s_idle_timer, IDLE_DEEP_SLEEP_MS,
-                                            g_app.active_game);
+                    if (!g_app.paused) {
+                        s_deep_sleep_armed = true;
+                        app_timer_start_oneshot(s_idle_timer, IDLE_DEEP_SLEEP_MS,
+                                                g_app.active_game);
+                    }
 #endif
                 } else {
 #if CONFIG_GAME_ENABLE_POWER_SAVE

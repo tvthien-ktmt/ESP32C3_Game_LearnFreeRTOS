@@ -3,17 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Local character code constants matching game_symbols.h for host-independent builds */
-#define GL_SPACE                ((uint8_t)0x20)
-#define GL_SHOOTER_BRICK_BRICK  ((uint8_t)2)
-#define GL_SHOOTER_BRICK_BULLET ((uint8_t)3)
-#define GL_SHOOTER_BULLET_BRICK ((uint8_t)4)
-#define GL_SHOOTER_EMPTY_BULLET ((uint8_t)5)
-#define GL_SHOOTER_BULLET_EMPTY ((uint8_t)6)
-#define GL_SHOOTER_BULLET_BOTH  ((uint8_t)7)
-#define GL_SHOOTER_BRICK_TOP    ((uint8_t)0xDF)
-#define GL_SHOOTER_BRICK_BOT    ((uint8_t)0xA1)
-
 uint32_t logic_slots_payout(const uint8_t reels[3], uint32_t bet, uint8_t *out_result_code)
 {
     uint8_t a = (uint8_t)(reels[0] % 5U);
@@ -81,14 +70,14 @@ uint8_t logic_rush_next_safe_lane(uint8_t last_safe, uint32_t rand_val)
 uint8_t logic_shooter_pack_cell(uint8_t top, uint8_t bot)
 {
     static const uint8_t k_pair[3][3] = {
-        {GL_SPACE,                GL_SHOOTER_EMPTY_BULLET, GL_SHOOTER_BRICK_BOT},
-        {GL_SHOOTER_BULLET_EMPTY, GL_SHOOTER_BULLET_BOTH,  GL_SHOOTER_BULLET_BRICK},
-        {GL_SHOOTER_BRICK_TOP,    GL_SHOOTER_BRICK_BULLET, GL_SHOOTER_BRICK_BRICK},
+        {LOGIC_SHOOTER_SPACE,        LOGIC_SHOOTER_EMPTY_BULLET,  LOGIC_SHOOTER_BRICK_BOT},
+        {LOGIC_SHOOTER_BULLET_EMPTY, LOGIC_SHOOTER_BULLET_BULLET, LOGIC_SHOOTER_BULLET_BRICK},
+        {LOGIC_SHOOTER_BRICK_TOP,    LOGIC_SHOOTER_BRICK_BULLET,  LOGIC_SHOOTER_BRICK_BRICK},
     };
     if (top < 3U && bot < 3U) {
         return k_pair[top][bot];
     }
-    return GL_SPACE;
+    return LOGIC_SHOOTER_SPACE;
 }
 
 void logic_compose_glyph_or(const uint8_t base[8], const uint8_t overlay[8], uint8_t out[8])

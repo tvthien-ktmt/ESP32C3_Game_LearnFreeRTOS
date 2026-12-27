@@ -37,6 +37,7 @@ static bool s_buzzer_ready = false;
 static atomic_bool s_sound_muted = false;
 static atomic_bool s_bgm_enabled = false;
 static atomic_bool s_in_menu = true;
+static atomic_uint s_playing_prio = 0U;
 
 #if CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t s_pm_lock = NULL;
@@ -141,16 +142,17 @@ static void sound_task(void *pvParameters)
             has_sfx = play_tone_interruptible(n->freq_hz, n->dur_ms, BUZZER_DUTY_BGM, &sfx);
         } else {
             bgm_idx = 0U;
-            has_sfx = (xQueueReceive(s_sfx_queue, &sfx, pdMS_TO_TICKS(500)) == pdPASS);
+            has_sfx = (xQueueReceive(s_sfx_queue, &sfx, portMAX_DELAY) == pdPASS);
         }
 
         while (has_sfx) {
             has_sfx = false;
-            if (atomic_load(&s_sound_muted)) {
+            if (sfx == SFX_NONE || atomic_load(&s_sound_muted)) {
                 sfx = SFX_NONE;
                 break;
             }
             sfx_id_t next_sfx = SFX_NONE;
+            atomic_store(&s_playing_prio, sfx_priority(sfx));
             switch (sfx) {
             case SFX_CLICK:
                 has_sfx = play_sequence(k_click, sizeof(k_click) / sizeof(k_click[0]),
@@ -190,6 +192,7 @@ static void sound_task(void *pvParameters)
             }
             sfx = next_sfx;
         }
+        atomic_store(&s_playing_prio, 0U);
     }
 }
 
@@ -201,7 +204,7 @@ void app_sound_init(void)
         .duty_resolution = BUZZER_LEDC_RES,
         .timer_num = BUZZER_LEDC_TIMER,
         .freq_hz = 1000,
-        .clk_cfg = LEDC_AUTO_CLK,
+        .clk_cfg = LEDC_USE_XTAL_CLK,
     };
     if (ledc_timer_config(&timer_cfg) != ESP_OK) {
         ESP_LOGW(TAG, "LEDC timer init failed, buzzer disabled");
@@ -246,8 +249,12 @@ void app_sound_init(void)
 void app_sound_set_muted(bool muted)
 {
     atomic_store(&s_sound_muted, muted);
-    if (muted && s_sfx_queue != NULL) {
-        xQueueReset(s_sfx_queue);
+    if (s_sfx_queue != NULL) {
+        if (muted) {
+            xQueueReset(s_sfx_queue);
+        }
+        sfx_id_t wake = SFX_NONE;
+        (void)xQueueSend(s_sfx_queue, &wake, 0);
     }
 }
 
@@ -255,6 +262,10 @@ void app_sound_set_menu_bgm(bool enabled, bool in_menu)
 {
     atomic_store(&s_bgm_enabled, enabled);
     atomic_store(&s_in_menu, in_menu);
+    if (s_sfx_queue != NULL) {
+        sfx_id_t wake = SFX_NONE;
+        (void)xQueueSend(s_sfx_queue, &wake, 0);
+    }
 }
 
 void app_play_sfx(sfx_id_t sfx)
@@ -264,9 +275,14 @@ void app_play_sfx(sfx_id_t sfx)
         return;
     }
 
+    uint8_t prio = sfx_priority(sfx);
+    if (prio < atomic_load(&s_playing_prio)) {
+        return;
+    }
+
     sfx_id_t queued = SFX_NONE;
-    if (xQueuePeek(s_sfx_queue, &queued, 0) == pdPASS) {
-        if (sfx_priority(queued) > sfx_priority(sfx)) {
+    if (xQueuePeek(s_sfx_queue, &queued, 0) == pdPASS && queued != SFX_NONE) {
+        if (sfx_priority(queued) > prio) {
             return;
         }
     }

@@ -79,6 +79,19 @@ enum {
     SLOTS_RES_JACKPOT = 4
 };
 
+/* Shared Shooter LCD character codes (verified via _Static_assert against game_symbols.h) */
+enum {
+    LOGIC_SHOOTER_SPACE         = 0x20,
+    LOGIC_SHOOTER_BRICK_BRICK   = 2,
+    LOGIC_SHOOTER_BRICK_BULLET  = 3,
+    LOGIC_SHOOTER_BULLET_BRICK  = 4,
+    LOGIC_SHOOTER_EMPTY_BULLET  = 5,
+    LOGIC_SHOOTER_BULLET_EMPTY  = 6,
+    LOGIC_SHOOTER_BULLET_BULLET = 7,
+    LOGIC_SHOOTER_BRICK_BOT     = 0xA1,
+    LOGIC_SHOOTER_BRICK_TOP     = 0xDF
+};
+
 /**
  * @brief Compute Slots payout for 3 reels (0..4) and bet.
  *        House edge: expected return = 105 / 125 = 84%.

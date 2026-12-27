@@ -139,7 +139,6 @@ typedef struct {
 bool app_post_user_input(const user_input_msg_t *msg, TickType_t wait_ticks);
 
 void app_timer_start_oneshot(TimerHandle_t timer, uint32_t period_ms, game_mode_t mode);
-void app_timer_reset_oneshot(TimerHandle_t timer, game_mode_t mode);
 void app_timer_start_periodic(TimerHandle_t timer, uint32_t period_ms, game_mode_t mode);
 void app_timer_set_period_checked(TimerHandle_t timer, uint32_t period_ms);
 void app_timer_stop_checked(TimerHandle_t timer);

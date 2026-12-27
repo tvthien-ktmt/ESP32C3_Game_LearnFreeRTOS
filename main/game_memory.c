@@ -165,8 +165,9 @@ static void memory_on_input(const user_input_msg_t *msg)
         app_record_score(1U, g->level, true);
     } else {
         app_play_sfx(SFX_HIT);
-        /* Reset input timer after every correct button press */
-        app_timer_reset_oneshot(g_input_timeout_timer, GAME_MODE_MEMORY);
+        /* Restart input timer with full period after every correct button press */
+        app_timer_start_oneshot(g_input_timeout_timer,
+                                mem_timeout_for_level(g->level) * 1000U, GAME_MODE_MEMORY);
     }
 }
 

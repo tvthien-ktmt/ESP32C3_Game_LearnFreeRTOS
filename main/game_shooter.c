@@ -5,6 +5,16 @@
 #include "esp_random.h"
 #include "app_state.h"
 
+_Static_assert(SHOOTER_SPACE == LOGIC_SHOOTER_SPACE, "SHOOTER_SPACE mismatch");
+_Static_assert(SHOOTER_BRICK_BRICK == LOGIC_SHOOTER_BRICK_BRICK, "SHOOTER_BRICK_BRICK mismatch");
+_Static_assert(SHOOTER_BRICK_BULLET == LOGIC_SHOOTER_BRICK_BULLET, "SHOOTER_BRICK_BULLET mismatch");
+_Static_assert(SHOOTER_BULLET_BRICK == LOGIC_SHOOTER_BULLET_BRICK, "SHOOTER_BULLET_BRICK mismatch");
+_Static_assert(SHOOTER_EMPTY_BULLET == LOGIC_SHOOTER_EMPTY_BULLET, "SHOOTER_EMPTY_BULLET mismatch");
+_Static_assert(SHOOTER_BULLET_EMPTY == LOGIC_SHOOTER_BULLET_EMPTY, "SHOOTER_BULLET_EMPTY mismatch");
+_Static_assert(SHOOTER_BULLET_BULLET == LOGIC_SHOOTER_BULLET_BULLET, "SHOOTER_BULLET_BULLET mismatch");
+_Static_assert(SHOOTER_BRICK_TOP == LOGIC_SHOOTER_BRICK_TOP, "SHOOTER_BRICK_TOP mismatch");
+_Static_assert(SHOOTER_BRICK_BOT == LOGIC_SHOOTER_BRICK_BOT, "SHOOTER_BRICK_BOT mismatch");
+
 static const char *TAG = "GAME_SHOOTER";
 
 #define SHOOTER_COL_REWARD  1U
@@ -150,7 +160,7 @@ static void shooter_on_input(const user_input_msg_t *msg)
     }
 }
 
-static void shooter_step_bullets(shooter_game_t *g)
+static void shooter_clear_full_columns(shooter_game_t *g)
 {
     bool level_changed = false;
 
@@ -178,6 +188,16 @@ static void shooter_step_bullets(shooter_game_t *g)
         }
     }
 
+    if (level_changed) {
+        app_play_sfx(SFX_LEVEL_UP);
+        app_timer_set_period_checked(g_shooter_wave_timer, shooter_period_for_level(g->level));
+    }
+}
+
+static void shooter_step_bullets(shooter_game_t *g)
+{
+    shooter_clear_full_columns(g);
+
     for (int i = 0; i < 4; i++) {
         if (g->all_lane[i][ARCADE_FIELD_COLS - 1U] == SHOOTER_CELL_BULLET) {
             g->all_lane[i][ARCADE_FIELD_COLS - 1U] = SHOOTER_CELL_EMPTY;
@@ -195,14 +215,12 @@ static void shooter_step_bullets(shooter_game_t *g)
     }
 
     shooter_translate_lanes(g);
-    if (level_changed) {
-        app_play_sfx(SFX_LEVEL_UP);
-        app_timer_set_period_checked(g_shooter_wave_timer, shooter_period_for_level(g->level));
-    }
 }
 
 static void shooter_step_wave(shooter_game_t *g)
 {
+    shooter_clear_full_columns(g);
+
     if (g->all_lane[0][1] == SHOOTER_CELL_BRICK || g->all_lane[1][1] == SHOOTER_CELL_BRICK ||
         g->all_lane[2][1] == SHOOTER_CELL_BRICK || g->all_lane[3][1] == SHOOTER_CELL_BRICK) {
         if (app_try_consume_extra_life()) {

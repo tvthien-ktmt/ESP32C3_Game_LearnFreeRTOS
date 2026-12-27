@@ -149,7 +149,7 @@ static void rhythm_on_timer(timer_evt_type_t evt)
 
     if (evt == TIMER_EVT_PHASE_DONE) {
         if (g->state == RHYTHM_STATE_ROUND_WIN) {
-            rhythm_start_round(g->level + 1U, g->money, 3U);
+            rhythm_start_round(g->level + 1U, g->money, g->lives > 3U ? g->lives : 3U);
         }
         return;
     }
