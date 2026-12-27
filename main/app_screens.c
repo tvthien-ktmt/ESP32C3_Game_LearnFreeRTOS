@@ -269,16 +269,25 @@ static void shop_render(lcd_frame_t *frame)
         snprintf(tmp, sizeof(tmp), "X-LIFE $20 [%u]", (unsigned)g_app.save.extra_lives);
         break;
     case 2U:
-        snprintf(tmp, sizeof(tmp), "DINO SK $50 %s",
+        snprintf(tmp, sizeof(tmp), "DINO $50  %s",
                  (g_app.save.skins_owned & SKIN_BIT_DINO) ? "OK" : "  ");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_DINO_A, 8U);
         break;
     case 3U:
-        snprintf(tmp, sizeof(tmp), "CAR SK $100 %s",
+        snprintf(tmp, sizeof(tmp), "CAR  $100 %s",
                  (g_app.save.skins_owned & SKIN_BIT_CAR) ? "OK" : "  ");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_CAR_PREVIEW, 8U);
         break;
     case 4U:
-        snprintf(tmp, sizeof(tmp), "BIRD SK $150%s",
+        snprintf(tmp, sizeof(tmp), "BIRD $150 %s",
                  (g_app.save.skins_owned & SKIN_BIT_BIRD) ? "OK" : "  ");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_BIRD_PREVIEW, 8U);
         break;
     case 5U:
         snprintf(tmp, sizeof(tmp), "BGM PK $40  %s",
@@ -300,6 +309,9 @@ static void shop_render(lcd_frame_t *frame)
         break;
     }
     put_str(frame->row[0], 1U, tmp);
+    if (frame->dyn.has_dyn_glyph) {
+        frame->row[0][15] = MENU_SYM_PREVIEW;
+    }
 
     if (s->feedback_msg == 1U) {
         put_str(frame->row[1], 0U, "PURCHASED!  ");
@@ -415,23 +427,35 @@ static void settings_render(lcd_frame_t *frame)
     case 0U:
         snprintf(tmp, sizeof(tmp), "SOUND: %s", g_app.save.sound_enabled ? "ON" : "OFF");
         put_str(frame->row[0], 1U, tmp);
+    if (frame->dyn.has_dyn_glyph) {
+        frame->row[0][15] = MENU_SYM_PREVIEW;
+    }
         put_str(frame->row[1], 0U, "[2]TOGGLE AUDIO ");
         break;
     case 1U:
         snprintf(tmp, sizeof(tmp), "BACKLIGHT: %s",
                  g_app.save.backlight_enabled ? "ON" : "OFF");
         put_str(frame->row[0], 1U, tmp);
+    if (frame->dyn.has_dyn_glyph) {
+        frame->row[0][15] = MENU_SYM_PREVIEW;
+    }
         put_str(frame->row[1], 0U, "[2]TOGGLE LIGHT ");
         break;
     case 2U:
         snprintf(tmp, sizeof(tmp), "DIFFICULTY:%s",
                  k_diff_names[g_app.save.difficulty % 3U]);
         put_str(frame->row[0], 1U, tmp);
+    if (frame->dyn.has_dyn_glyph) {
+        frame->row[0][15] = MENU_SYM_PREVIEW;
+    }
         put_str(frame->row[1], 0U, "[2]CYCLE LEVEL  ");
         break;
     case 3U:
         snprintf(tmp, sizeof(tmp), "MENU BGM: %s", g_app.save.menu_bgm ? "ON" : "OFF");
         put_str(frame->row[0], 1U, tmp);
+    if (frame->dyn.has_dyn_glyph) {
+        frame->row[0][15] = MENU_SYM_PREVIEW;
+    }
         put_str(frame->row[1], 0U, "[2]TOGGLE MUSIC ");
         break;
     case 4U:
@@ -611,13 +635,18 @@ static void ach_render(lcd_frame_t *frame)
         if (meta_ach_is_done(i)) {
             snprintf(tmp, sizeof(tmp), "DONE!    +$%-4lu",
                      (unsigned long)meta_ach_reward(i));
+            frame->dyn.has_dyn_glyph = true;
+            frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+            memcpy(frame->dyn.dyn_bitmap, GLYPH_FX_TROPHY, 8U);
+            put_str(frame->row[1], 0U, tmp);
+            frame->row[1][15] = MENU_SYM_PREVIEW;
         } else {
             snprintf(tmp, sizeof(tmp), "%lu/%lu +$%lu",
                      (unsigned long)meta_ach_progress(i),
                      (unsigned long)meta_ach_target(i),
                      (unsigned long)meta_ach_reward(i));
+            put_str(frame->row[1], 0U, tmp);
         }
-        put_str(frame->row[1], 0U, tmp);
     } else {
         frame->row[0][0] = MENU_SYM_CURSOR;
         put_str(frame->row[0], 1U, "BACK TO MENU");
@@ -729,6 +758,10 @@ static void inv_render(lcd_frame_t *frame)
     switch (s->cursor) {
     case 0U:
         put_str(frame->row[0], 1U, "DINO SKIN");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_DINO_A, 8U);
+        frame->row[0][15] = MENU_SYM_PREVIEW;
         if (g_app.save.skins_owned & SKIN_BIT_DINO) {
             snprintf(tmp, sizeof(tmp), "%s [2]TOG", g_app.save.skin_dino ? "EQUIPPED" : "DEFAULT ");
         } else {
@@ -738,6 +771,10 @@ static void inv_render(lcd_frame_t *frame)
         break;
     case 1U:
         put_str(frame->row[0], 1U, "CAR SKIN");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_CAR_PREVIEW, 8U);
+        frame->row[0][15] = MENU_SYM_PREVIEW;
         if (g_app.save.skins_owned & SKIN_BIT_CAR) {
             snprintf(tmp, sizeof(tmp), "%s [2]TOG", g_app.save.skin_car ? "EQUIPPED" : "DEFAULT ");
         } else {
@@ -747,6 +784,10 @@ static void inv_render(lcd_frame_t *frame)
         break;
     case 2U:
         put_str(frame->row[0], 1U, "BIRD SKIN");
+        frame->dyn.has_dyn_glyph = true;
+        frame->dyn.dyn_slot = MENU_SYM_PREVIEW;
+        memcpy(frame->dyn.dyn_bitmap, GLYPH_SKIN_BIRD_PREVIEW, 8U);
+        frame->row[0][15] = MENU_SYM_PREVIEW;
         if (g_app.save.skins_owned & SKIN_BIT_BIRD) {
             snprintf(tmp, sizeof(tmp), "%s [2]TOG", g_app.save.skin_bird ? "EQUIPPED" : "DEFAULT ");
         } else {

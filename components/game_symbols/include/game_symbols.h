@@ -19,7 +19,8 @@ typedef enum {
     SYM_PACK_RUSH,
     SYM_PACK_RHYTHM,
     SYM_PACK_FLAPPY,
-    SYM_PACK_SLOTS
+    SYM_PACK_SLOTS,
+    SYM_PACK_FX
 } game_symbol_pack_t;
 
 /* --------------------------------------------------------------------------
@@ -31,9 +32,22 @@ typedef enum {
 #define SYM_SCORE_ICON  ((uint8_t)'$')
 
 /* --------------------------------------------------------------------------
- * Menu Custom Icons (CGRAM 1)
+ * Menu Custom Icons (CGRAM 1, plus slot 7 for dynamic preview)
  * -------------------------------------------------------------------------- */
-#define MENU_SYM_CURSOR ((uint8_t)1)
+#define MENU_SYM_CURSOR  ((uint8_t)1)
+#define MENU_SYM_PREVIEW ((uint8_t)7)
+
+/* --------------------------------------------------------------------------
+ * FX / Boot / Achievement / Game Over Icons (CGRAM 0..7)
+ * -------------------------------------------------------------------------- */
+#define FX_SYM_SPARK_1   ((uint8_t)0)
+#define FX_SYM_SPARK_2   ((uint8_t)1)
+#define FX_SYM_SPARK_3   ((uint8_t)2)
+#define FX_SYM_TROPHY    ((uint8_t)3)
+#define FX_SYM_JOY_L     ((uint8_t)4)
+#define FX_SYM_JOY_R     ((uint8_t)5)
+#define FX_SYM_SKULL     ((uint8_t)6)
+#define FX_SYM_HEART     ((uint8_t)7)
 
 /* --------------------------------------------------------------------------
  * Game 1: Rock-Paper-Scissors (CGRAM 1..4)
@@ -180,6 +194,13 @@ extern const uint8_t GLYPH_SKIN_BIRD_TOP[8];
 extern const uint8_t GLYPH_SKIN_BIRD_BOT[8];
 extern const uint8_t GLYPH_FLAP_PIPE_TOP[8];
 extern const uint8_t GLYPH_FLAP_PIPE_BOT[8];
+
+/* Pro Skin preview glyphs */
+extern const uint8_t GLYPH_SKIN_DINO_A[8];
+extern const uint8_t GLYPH_SKIN_DINO_B[8];
+extern const uint8_t GLYPH_FX_TROPHY[8];
+extern const uint8_t GLYPH_SKIN_CAR_PREVIEW[8];
+extern const uint8_t GLYPH_SKIN_BIRD_PREVIEW[8];
 
 /**
  * @brief Upload the CGRAM character set required by the active screen/game.

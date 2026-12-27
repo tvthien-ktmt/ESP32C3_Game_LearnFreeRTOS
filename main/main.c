@@ -1091,26 +1091,35 @@ static void pause_render(lcd_frame_t *frame)
 static void fx_render_overlay(lcd_frame_t *frame)
 {
     memset(frame->row, SYM_EMPTY, sizeof(frame->row));
-    frame->pack = SYM_PACK_MENU;
+    frame->pack = SYM_PACK_FX;
 
     if (s_fx_mode == FX_BOOT) {
-        memcpy(frame->row[0], " * ESP32 GAME * ", LCD_COLS);
+        memcpy(frame->row[0], "   ESP32 GAME   ", LCD_COLS);
+        frame->row[0][0] = FX_SYM_JOY_L;
+        frame->row[0][1] = FX_SYM_JOY_R;
+        frame->row[0][14] = FX_SYM_JOY_L;
+        frame->row[0][15] = FX_SYM_JOY_R;
         memcpy(frame->row[1], "  CONSOLE v2.0  ", LCD_COLS);
+        frame->row[1][0] = FX_SYM_SPARK_2;
+        frame->row[1][15] = FX_SYM_SPARK_2;
     } else if (s_fx_mode == FX_WIN) {
-        static const char *const k_fw0[4] = {
-            "  *   WIN!   *  ",
-            " *  * WIN! *  * ",
-            "* *   WIN!   * *",
-            "  *  *WIN!*  *  ",
-        };
-        static const char *const k_fw1[4] = {
-            "   *    *   *   ",
-            " *    *   *   * ",
-            "  *  *     * *  ",
-            "*   *   *    *  ",
-        };
-        memcpy(frame->row[0], k_fw0[s_fx_step & 3U], LCD_COLS);
-        memcpy(frame->row[1], k_fw1[s_fx_step & 3U], LCD_COLS);
+        uint8_t f = s_fx_step & 3U;
+        uint8_t s0 = (f == 0U) ? FX_SYM_SPARK_1 : ((f == 1U) ? FX_SYM_SPARK_2 : ((f == 2U) ? FX_SYM_SPARK_3 : SYM_EMPTY));
+        uint8_t s1 = (f == 2U) ? FX_SYM_SPARK_1 : ((f == 3U) ? FX_SYM_SPARK_2 : ((f == 0U) ? FX_SYM_SPARK_3 : SYM_EMPTY));
+        memcpy(frame->row[0], "     WIN!       ", LCD_COLS);
+        frame->row[0][0] = s0;
+        frame->row[0][2] = s1;
+        frame->row[0][4] = FX_SYM_TROPHY;
+        frame->row[0][10] = FX_SYM_TROPHY;
+        frame->row[0][12] = s1;
+        frame->row[0][15] = s0;
+
+        frame->row[1][1] = s1;
+        frame->row[1][4] = s0;
+        frame->row[1][7] = FX_SYM_HEART;
+        frame->row[1][8] = FX_SYM_HEART;
+        frame->row[1][11] = s0;
+        frame->row[1][14] = s1;
     } else if (s_fx_mode == FX_LOSE) {
         const char *msg = "GAME OVER";
         uint8_t shift = (s_fx_step < 4U) ? (uint8_t)(4U - s_fx_step) : 0U;
@@ -1120,7 +1129,15 @@ static void fx_render_overlay(lcd_frame_t *frame)
             len = LCD_COLS - col;
         }
         memcpy(&frame->row[0][col], msg, len);
+        if (col >= 2U) {
+            frame->row[0][col - 2U] = FX_SYM_SKULL;
+        }
+        if (col + len + 1U < LCD_COLS) {
+            frame->row[0][col + len + 1U] = FX_SYM_SKULL;
+        }
         memcpy(frame->row[1], "  TRY AGAIN...  ", LCD_COLS);
+        frame->row[1][0] = FX_SYM_SKULL;
+        frame->row[1][15] = FX_SYM_SKULL;
     }
 }
 
@@ -1152,9 +1169,11 @@ static void publish_current_frame(void)
     } else if (s_resume_prompt_active) {
         resume_prompt_render(&frame);
     } else if (s_banner_active) {
-        frame.pack = SYM_PACK_MENU;
+        frame.pack = SYM_PACK_FX;
         memcpy(frame.row[0], s_banner_r0, LCD_COLS);
         memcpy(frame.row[1], s_banner_r1, LCD_COLS);
+        frame.row[1][14] = FX_SYM_SPARK_2;
+        frame.row[1][15] = FX_SYM_TROPHY;
     } else if (meta_has_pending_name_entry()) {
         frame.pack = SYM_PACK_MENU;
         meta_name_entry_render(&frame);
