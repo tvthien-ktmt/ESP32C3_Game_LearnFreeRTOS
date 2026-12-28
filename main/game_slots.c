@@ -74,7 +74,7 @@ static void slots_on_input(const user_input_msg_t *msg)
             app_play_sfx(SFX_CLICK);
         } else if (msg->action == BTN_ACT_2) {
             if (app_wallet_get() < k_slot_bets[0]) {
-                app_wallet_add(SLOTS_GIFT_AMT);
+                app_wallet_add_raw(SLOTS_GIFT_AMT);
                 app_play_sfx(SFX_COIN);
             } else if (app_wallet_try_spend(g->current_bet)) {
                 app_record_game_start();

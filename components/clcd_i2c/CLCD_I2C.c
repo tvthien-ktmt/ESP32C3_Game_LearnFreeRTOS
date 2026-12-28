@@ -64,9 +64,12 @@ static esp_err_t CLCD_WriteI2C(CLCD_I2C_Name *LCD, uint8_t Data, uint8_t Mode)
         Data_L |= LCD_RS;
     }
 
-    uint8_t Data_I2C[4] = {
+    /* Set RS/data before raising EN (HD44780 setup time tAS/tDSW) */
+    uint8_t Data_I2C[6] = {
+        Data_H,
         (uint8_t)(Data_H | LCD_EN),
         Data_H,
+        Data_L,
         (uint8_t)(Data_L | LCD_EN),
         Data_L,
     };

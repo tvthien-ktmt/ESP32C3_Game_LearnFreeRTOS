@@ -68,21 +68,36 @@ static uint8_t s_name_cursor = 0U;
 static char s_name_buf[4] = "AAA";
 static uint32_t s_name_score = 0U;
 
-static bool s_banner_pending = false;
-static char s_banner_row0[LCD_COLS];
-static char s_banner_row1[LCD_COLS];
+#define BANNER_QUEUE_CAP 4U
+
+typedef struct {
+    char row0[LCD_COLS];
+    char row1[LCD_COLS];
+} banner_item_t;
+
+static banner_item_t s_banner_q[BANNER_QUEUE_CAP];
+static uint8_t s_banner_head = 0U;
+static uint8_t s_banner_tail = 0U;
+static uint8_t s_banner_count = 0U;
 
 static void set_banner(const char *r0, const char *r1)
 {
-    memset(s_banner_row0, SYM_EMPTY, LCD_COLS);
-    memset(s_banner_row1, SYM_EMPTY, LCD_COLS);
+    if (s_banner_count >= BANNER_QUEUE_CAP) {
+        /* Drop oldest banner to make room for newest */
+        s_banner_head = (uint8_t)((s_banner_head + 1U) % BANNER_QUEUE_CAP);
+        s_banner_count--;
+    }
+    banner_item_t *slot = &s_banner_q[s_banner_tail];
+    memset(slot->row0, SYM_EMPTY, LCD_COLS);
+    memset(slot->row1, SYM_EMPTY, LCD_COLS);
     size_t l0 = strlen(r0);
     size_t l1 = strlen(r1);
     if (l0 > LCD_COLS) l0 = LCD_COLS;
     if (l1 > LCD_COLS) l1 = LCD_COLS;
-    memcpy(s_banner_row0, r0, l0);
-    memcpy(s_banner_row1, r1, l1);
-    s_banner_pending = true;
+    memcpy(slot->row0, r0, l0);
+    memcpy(slot->row1, r1, l1);
+    s_banner_tail = (uint8_t)((s_banner_tail + 1U) % BANNER_QUEUE_CAP);
+    s_banner_count++;
 }
 
 static uint8_t char_to_alpha_idx(char c)
@@ -251,7 +266,6 @@ void meta_check_achievements(void)
             set_banner(r0, r1);
             app_play_sfx(SFX_ACHIEVEMENT);
             ESP_LOGI(TAG, "Achievement unlocked: %s (+$%lu)", k_achs[i].name, (unsigned long)reward);
-            break; /* Show one banner at a time; others unlock on next check */
         }
     }
 }
@@ -339,18 +353,6 @@ void meta_quest_format_short(char out[12])
 void meta_on_game_start(game_mode_t mode)
 {
     (void)mode;
-    if (g_app.save.quest_games_left > 0U) {
-        g_app.save.quest_games_left--;
-        if (g_app.save.quest_games_left == 0U) {
-            /* Rotate quest after 10 games unfinished */
-            g_app.save.quest_prev_id = g_app.save.quest_id;
-            g_app.save.quest_id = pick_next_quest(g_app.save.quest_prev_id);
-            g_app.save.quest_progress = 0U;
-            g_app.save.quest_games_left = QUEST_MAX_GAMES;
-            g_app.save.quest_streak = 0U;
-        }
-        app_request_save();
-    }
 }
 
 void meta_on_game_end(game_mode_t mode, uint32_t score, bool is_win)
@@ -359,34 +361,59 @@ void meta_on_game_end(game_mode_t mode, uint32_t score, bool is_win)
                        ? (uint8_t)(mode - GAME_MODE_RPS)
                        : 0xFFU;
 
-    /* Consume 2x coin booster when a game finishes */
-    if (g_app.save.coin_double_ready && !is_win) {
-        g_app.save.coin_double_ready = 0U;
+    const bool run_over = !is_win ||
+        (mode == GAME_MODE_MEMORY && g_app.game.mem.state == MEM_STATE_ALL_CLEAR);
+
+    /* Consume 2x coin booster and rotate unfinished quest when a run finishes */
+    if (run_over) {
+        if (g_app.save.coin_double_ready) {
+            g_app.save.coin_double_ready = 0U;
+        }
+        if (g_app.save.quest_games_left > 0U) {
+            g_app.save.quest_games_left--;
+            if (g_app.save.quest_games_left == 0U) {
+                g_app.save.quest_prev_id = g_app.save.quest_id;
+                g_app.save.quest_id = pick_next_quest(g_app.save.quest_prev_id);
+                g_app.save.quest_progress = 0U;
+                g_app.save.quest_games_left = QUEST_MAX_GAMES;
+                g_app.save.quest_streak = 0U;
+            }
+        }
     }
 
-    /* Update Top 3 for the 8 non-Slots games on game-over (or win with score) */
-    if (gidx < TOP3_GAME_COUNT && score > 0U && !is_win) {
+    /* Update Top 3 for the 8 non-Slots games (skip duplicate score+name) */
+    if (gidx < TOP3_GAME_COUNT && score > 0U && run_over) {
         top3_entry_t *board = g_app.save.top3[gidx];
-        int insert_pos = -1;
+        bool duplicate = false;
         for (int r = 0; r < (int)TOP3_SLOTS; r++) {
-            if (score > board[r].score) {
-                insert_pos = r;
+            if (board[r].score == score &&
+                memcmp(board[r].name, g_app.save.last_name, 4U) == 0) {
+                duplicate = true;
                 break;
             }
         }
-        if (insert_pos >= 0) {
-            for (int r = (int)TOP3_SLOTS - 1; r > insert_pos; r--) {
-                board[r] = board[r - 1];
+        if (!duplicate) {
+            int insert_pos = -1;
+            for (int r = 0; r < (int)TOP3_SLOTS; r++) {
+                if (score > board[r].score) {
+                    insert_pos = r;
+                    break;
+                }
             }
-            board[insert_pos].score = score;
-            memcpy(board[insert_pos].name, g_app.save.last_name, 4U);
+            if (insert_pos >= 0) {
+                for (int r = (int)TOP3_SLOTS - 1; r > insert_pos; r--) {
+                    board[r] = board[r - 1];
+                }
+                board[insert_pos].score = score;
+                memcpy(board[insert_pos].name, g_app.save.last_name, 4U);
 
-            s_name_entry_active = true;
-            s_name_game_idx = gidx;
-            s_name_rank = (uint8_t)insert_pos;
-            s_name_cursor = 0U;
-            s_name_score = score;
-            memcpy(s_name_buf, g_app.save.last_name, 4U);
+                s_name_entry_active = true;
+                s_name_game_idx = gidx;
+                s_name_rank = (uint8_t)insert_pos;
+                s_name_cursor = 0U;
+                s_name_score = score;
+                memcpy(s_name_buf, g_app.save.last_name, 4U);
+            }
         }
     }
 
@@ -400,12 +427,14 @@ void meta_on_game_end(game_mode_t mode, uint32_t score, bool is_win)
  * -------------------------------------------------------------------------- */
 bool meta_pop_banner(char row0[LCD_COLS], char row1[LCD_COLS])
 {
-    if (!s_banner_pending) {
+    if (s_banner_count == 0U) {
         return false;
     }
-    memcpy(row0, s_banner_row0, LCD_COLS);
-    memcpy(row1, s_banner_row1, LCD_COLS);
-    s_banner_pending = false;
+    const banner_item_t *slot = &s_banner_q[s_banner_head];
+    memcpy(row0, slot->row0, LCD_COLS);
+    memcpy(row1, slot->row1, LCD_COLS);
+    s_banner_head = (uint8_t)((s_banner_head + 1U) % BANNER_QUEUE_CAP);
+    s_banner_count--;
     return true;
 }
 
