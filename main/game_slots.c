@@ -27,8 +27,7 @@ static void slots_evaluate(slots_game_t *g)
     g->result_code = code;
 
     if (payout > 0U) {
-        app_wallet_add(payout);
-        g->last_net = (int32_t)payout;
+        g->last_net = (int32_t)app_wallet_add(payout);
     } else {
         g->last_net = -(int32_t)g->current_bet;
     }

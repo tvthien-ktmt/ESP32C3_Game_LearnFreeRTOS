@@ -76,8 +76,8 @@ static bool rush_check_col0(rush_game_t *g, sfx_id_t *out_sfx)
     if (cell == RUSH_CELL_COIN) {
         g->lanes[g->player_lane][0] = RUSH_CELL_EMPTY;
         uint32_t coin = (g->nitro_ticks > 0U) ? (RUSH_COIN_BASE * 2U) : RUSH_COIN_BASE;
-        g->money += coin;
-        app_wallet_add(coin);
+        uint32_t actual = app_wallet_add(coin);
+        g->money += actual;
         meta_quest_add(QUEST_RUSH_COINS, coin);
         *out_sfx = SFX_COIN;
     }
@@ -180,8 +180,7 @@ static void rush_on_timer(timer_evt_type_t evt)
     uint32_t nl = 1U + (g->distance / RUSH_STEPS_PER_LEVEL);
     if (nl > g->level) {
         g->level = nl;
-        g->money += RUSH_LEVEL_REWARD;
-        app_wallet_add(RUSH_LEVEL_REWARD);
+        g->money += app_wallet_add(RUSH_LEVEL_REWARD);
         period_changed = true;
         sfx = SFX_LEVEL_UP;
     }

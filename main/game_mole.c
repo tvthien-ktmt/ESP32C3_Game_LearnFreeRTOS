@@ -109,8 +109,7 @@ static void mole_on_input(const user_input_msg_t *msg)
         g->holes[hole_idx] = MOLE_CELL_HIT;
         g->hole_ttl[hole_idx] = 2U;
         g->hits++;
-        g->money += MOLE_GOLD_REWARD;
-        app_wallet_add(MOLE_GOLD_REWARD);
+        g->money += app_wallet_add(MOLE_GOLD_REWARD);
         meta_quest_add(QUEST_MOLE_HITS, 1U);
         app_play_sfx(SFX_COIN);
     } else if (cell == MOLE_CELL_BOMB) {
@@ -133,9 +132,8 @@ static void mole_on_input(const user_input_msg_t *msg)
 
     if (g->hits >= g->target_hits) {
         g->state = MOLE_STATE_ROUND_WIN;
-        g->last_reward = MOLE_LEVEL_REWARD;
-        g->money += MOLE_LEVEL_REWARD;
-        app_wallet_add(MOLE_LEVEL_REWARD);
+        g->last_reward = app_wallet_add(MOLE_LEVEL_REWARD);
+        g->money += g->last_reward;
         app_record_score(4U, g->level, true);
         app_arcade_timer_stop();
         app_play_sfx(SFX_LEVEL_UP);

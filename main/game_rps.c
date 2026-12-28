@@ -139,9 +139,8 @@ static void rps_on_input(const user_input_msg_t *msg)
         app_timer_stop_checked(g_input_timeout_timer);
         if (logic_rps_is_round_won(g->win_count, g->lose_count)) {
             g->state = RPS_STATE_ROUND_WIN;
-            g->last_reward = RPS_REWARD_PER_LEVEL;
-            g->money += RPS_REWARD_PER_LEVEL;
-            app_wallet_add(RPS_REWARD_PER_LEVEL);
+            g->last_reward = app_wallet_add(RPS_REWARD_PER_LEVEL);
+            g->money += g->last_reward;
             meta_quest_add(QUEST_RPS_WINS, 1U);
             app_record_score(0U, g->level, true);
             app_play_sfx(SFX_LEVEL_UP);

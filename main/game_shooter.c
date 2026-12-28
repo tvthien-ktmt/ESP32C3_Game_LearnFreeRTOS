@@ -183,8 +183,7 @@ static void shooter_clear_full_columns(shooter_game_t *g)
                 g->level = nl;
                 level_changed = true;
             }
-            g->money += earned;
-            app_wallet_add(earned);
+            g->money += app_wallet_add(earned);
             meta_on_stat_progress(ACH_SHOOTER_10, g->score);
             meta_quest_add(QUEST_SHOOTER_COLS, 1U);
         }

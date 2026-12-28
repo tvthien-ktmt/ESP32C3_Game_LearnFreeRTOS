@@ -135,21 +135,18 @@ static void dino_on_timer(timer_evt_type_t evt)
     /* Coin collection */
     if (g->dino_row == 0U && g->sky_obs[DINO_COL] == DINO_SKY_COIN) {
         g->sky_obs[DINO_COL] = DINO_SKY_EMPTY;
-        g->money += DINO_COIN_REWARD;
-        app_wallet_add(DINO_COIN_REWARD);
+        g->money += app_wallet_add(DINO_COIN_REWARD);
         sfx = SFX_COIN;
     } else if (g->dino_row == 1U && g->gnd_obs[DINO_COL] == DINO_GND_COIN) {
         g->gnd_obs[DINO_COL] = DINO_GND_EMPTY;
-        g->money += DINO_COIN_REWARD;
-        app_wallet_add(DINO_COIN_REWARD);
+        g->money += app_wallet_add(DINO_COIN_REWARD);
         sfx = SFX_COIN;
     }
 
     /* Ducking under a low bird awards +$1 style bonus */
     if (g->dino_row == 1U && g->duck_ticks > 0U &&
         g->gnd_obs[DINO_COL] == DINO_GND_LOW_BIRD) {
-        g->money += 1U;
-        app_wallet_add(1U);
+        g->money += app_wallet_add(1U);
         sfx = SFX_COIN;
     }
 
@@ -203,8 +200,7 @@ static void dino_on_timer(timer_evt_type_t evt)
     uint32_t nl = 1U + (g->distance / DINO_STEPS_PER_LEVEL);
     if (nl > g->level) {
         g->level = nl;
-        g->money += DINO_LEVEL_REWARD;
-        app_wallet_add(DINO_LEVEL_REWARD);
+        g->money += app_wallet_add(DINO_LEVEL_REWARD);
         app_arcade_timer_set_period(dino_period_for_level(nl));
         sfx = SFX_LEVEL_UP;
     }

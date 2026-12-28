@@ -160,9 +160,8 @@ static void memory_on_input(const user_input_msg_t *msg)
             app_play_sfx(SFX_LEVEL_UP);
             app_timer_start_oneshot(g_phase_timer, 1500U, GAME_MODE_MEMORY);
         }
-        g->last_reward = reward;
-        g->money += reward;
-        app_wallet_add(reward);
+        g->last_reward = app_wallet_add(reward);
+        g->money += g->last_reward;
         meta_quest_add(QUEST_MEMORY_LEVELS, 1U);
         app_record_score(1U, g->level, true);
     } else {

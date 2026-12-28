@@ -110,9 +110,8 @@ static void rhythm_on_input(const user_input_msg_t *msg)
         meta_on_stat_progress(ACH_RHYTHM_30, g->combo);
         meta_quest_add(QUEST_RHYTHM_BEATS, 1U);
         if (kind == 2U) {
-            uint32_t coin = RHY_COIN_BASE * rhythm_combo_mult(g->combo);
+            uint32_t coin = app_wallet_add(RHY_COIN_BASE * rhythm_combo_mult(g->combo));
             g->money += coin;
-            app_wallet_add(coin);
             app_play_sfx(SFX_COIN);
         } else {
             app_play_sfx(SFX_HIT);
@@ -120,9 +119,8 @@ static void rhythm_on_input(const user_input_msg_t *msg)
 
         if (g->beats_done >= g->beats_target) {
             g->state = RHYTHM_STATE_ROUND_WIN;
-            g->last_reward = RHY_LEVEL_REWARD;
-            g->money += RHY_LEVEL_REWARD;
-            app_wallet_add(RHY_LEVEL_REWARD);
+            g->last_reward = app_wallet_add(RHY_LEVEL_REWARD);
+            g->money += g->last_reward;
             app_record_score(6U, g->level, true);
             app_arcade_timer_stop();
             app_play_sfx(SFX_LEVEL_UP);

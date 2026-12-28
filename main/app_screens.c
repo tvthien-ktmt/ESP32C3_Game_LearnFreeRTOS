@@ -575,9 +575,9 @@ const game_ops_t g_stats_ops = {
 };
 
 /* --------------------------------------------------------------------------
- * Achievements Viewer (1 per page, shows DONE or cur/target)
+ * Quest & Achievements Viewer (page 0 = Active Quest detail, then 12 Ach)
  * -------------------------------------------------------------------------- */
-#define ACH_PAGES (ACH_COUNT + 1U)
+#define ACH_PAGES (ACH_COUNT + 2U)
 
 static void ach_enter(void)
 {
@@ -616,8 +616,14 @@ static void ach_render(lcd_frame_t *frame)
     char tmp[24];
     memset(frame->row, SYM_EMPTY, sizeof(frame->row));
 
-    if (s->page < ACH_COUNT) {
-        uint8_t i = s->page;
+    if (s->page == 0U) {
+        char q0[LCD_COLS];
+        char q1[LCD_COLS];
+        meta_quest_format_detail(q0, q1);
+        memcpy(frame->row[0], q0, LCD_COLS);
+        memcpy(frame->row[1], q1, LCD_COLS);
+    } else if (s->page <= ACH_COUNT) {
+        uint8_t i = (uint8_t)(s->page - 1U);
         snprintf(tmp, sizeof(tmp), "%2u.%s", (unsigned)(i + 1U), meta_ach_name(i));
         put_str(frame->row[0], 0U, tmp);
         if (meta_ach_is_done(i)) {
@@ -638,12 +644,12 @@ static void ach_render(lcd_frame_t *frame)
     } else {
         frame->row[0][0] = MENU_SYM_CURSOR;
         put_str(frame->row[0], 1U, "BACK TO MENU");
-        put_str(frame->row[1], 0U, "[2]EXIT ACHIEV. ");
+        put_str(frame->row[1], 0U, "[2]EXIT QUEST   ");
     }
 }
 
 const game_ops_t g_ach_ops = {
-    .menu_title = "13.ACHIEVEMENT",
+    .menu_title = "13.QUEST & ACH",
     .pack = SYM_PACK_MENU,
     .enter = ach_enter,
     .stop = ach_stop,

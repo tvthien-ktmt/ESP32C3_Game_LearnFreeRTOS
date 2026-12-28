@@ -17,18 +17,19 @@ static const char *TAG = "APP_META";
 
 typedef struct {
     const char *short_tag;
+    const char *desc;
     uint16_t target;
 } quest_def_t;
 
 static const quest_def_t k_quests[QUEST_COUNT] = {
-    {"DN", 200U}, /* QUEST_DINO_STEPS */
-    {"RP", 3U},   /* QUEST_RPS_WINS */
-    {"RS", 10U},  /* QUEST_RUSH_COINS */
-    {"SH", 5U},   /* QUEST_SHOOTER_COLS */
-    {"FL", 5U},   /* QUEST_FLAPPY_PIPES */
-    {"ML", 20U},  /* QUEST_MOLE_HITS */
-    {"RH", 15U},  /* QUEST_RHYTHM_BEATS */
-    {"MM", 3U},   /* QUEST_MEMORY_LEVELS */
+    {"DN", "DINO 200 STEPS",   200U}, /* QUEST_DINO_STEPS */
+    {"RP", "RPS WIN 3 ROUNDS", 3U},   /* QUEST_RPS_WINS */
+    {"RS", "RUSH 10 COINS",    10U},  /* QUEST_RUSH_COINS */
+    {"SH", "SHOOT 5 COLUMNS",  5U},   /* QUEST_SHOOTER_COLS */
+    {"FL", "FLAPPY 5 PIPES",   5U},   /* QUEST_FLAPPY_PIPES */
+    {"ML", "MOLE HIT 20",      20U},  /* QUEST_MOLE_HITS */
+    {"RH", "RHYTHM 15 BEATS",  15U},  /* QUEST_RHYTHM_BEATS */
+    {"MM", "MEMORY 3 LEVELS",  3U},   /* QUEST_MEMORY_LEVELS */
 };
 
 /* --------------------------------------------------------------------------
@@ -124,7 +125,8 @@ static uint8_t pick_next_quest(uint8_t avoid_id)
  * -------------------------------------------------------------------------- */
 void meta_init_defaults(console_save_t *save)
 {
-    for (uint8_t g = 0U; g < TOP3_GAME_COUNT; g++) {
+    for (uint8_t g = 0U; g < SAVE_GAME_SLOTS; g++) {
+        save->high_scores[g] = 0U;
         for (uint8_t r = 0U; r < TOP3_SLOTS; r++) {
             save->top3[g][r].score = 0U;
             memcpy(save->top3[g][r].name, "---", 4U);
@@ -163,7 +165,7 @@ void meta_sanitize_save(console_save_t *save)
     for (uint8_t i = 0U; i < 3U; i++) {
         save->last_name[i] = k_alphabet[char_to_alpha_idx(save->last_name[i])];
     }
-    for (uint8_t g = 0U; g < TOP3_GAME_COUNT; g++) {
+    for (uint8_t g = 0U; g < SAVE_GAME_SLOTS; g++) {
         for (uint8_t r = 0U; r < TOP3_SLOTS; r++) {
             save->top3[g][r].name[3] = '\0';
         }
@@ -345,6 +347,27 @@ void meta_quest_format_short(char out[12])
     unsigned cur = (unsigned)(g_app.save.quest_progress % 1000U);
     unsigned tgt = (unsigned)(k_quests[qid].target % 1000U);
     snprintf(out, 12U, "%.2s:%u/%u", k_quests[qid].short_tag, cur, tgt);
+}
+
+void meta_quest_format_detail(char row0[LCD_COLS], char row1[LCD_COLS])
+{
+    uint8_t qid = g_app.save.quest_id % QUEST_COUNT;
+    char tmp[24];
+    memset(row0, SYM_EMPTY, LCD_COLS);
+    memset(row1, SYM_EMPTY, LCD_COLS);
+
+    size_t len = strlen(k_quests[qid].desc);
+    if (len > LCD_COLS) len = LCD_COLS;
+    memcpy(row0, k_quests[qid].desc, len);
+
+    snprintf(tmp, sizeof(tmp), "%u/%u +$%u L:%u",
+             (unsigned)(g_app.save.quest_progress % 1000U),
+             (unsigned)(k_quests[qid].target % 1000U),
+             (unsigned)QUEST_REWARD,
+             (unsigned)(g_app.save.quest_games_left % 100U));
+    size_t l1 = strlen(tmp);
+    if (l1 > LCD_COLS) l1 = LCD_COLS;
+    memcpy(row1, tmp, l1);
 }
 
 /* --------------------------------------------------------------------------

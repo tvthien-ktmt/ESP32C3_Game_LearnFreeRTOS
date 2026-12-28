@@ -69,8 +69,7 @@ static bool flappy_check_bird_cell(flappy_game_t *g, sfx_id_t *out_sfx)
     }
     if (cell == FLAPPY_CELL_COIN) {
         g->cols[g->bird_y][FLAP_BIRD_COL] = FLAPPY_CELL_EMPTY;
-        g->money += FLAP_COIN_REWARD;
-        app_wallet_add(FLAP_COIN_REWARD);
+        g->money += app_wallet_add(FLAP_COIN_REWARD);
         *out_sfx = SFX_COIN;
     }
     return false;
@@ -185,8 +184,7 @@ static void flappy_on_timer(timer_evt_type_t evt)
             app_arcade_timer_set_period(flappy_period_for_level(nl));
             sfx = SFX_LEVEL_UP;
         }
-        g->money += earned;
-        app_wallet_add(earned);
+        g->money += app_wallet_add(earned);
     }
 
     if (sfx != SFX_NONE) {
